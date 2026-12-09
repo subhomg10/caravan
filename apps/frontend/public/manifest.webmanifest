@@ -1,0 +1,12 @@
+{
+  "name": "Caravan",
+  "short_name": "Caravan",
+  "description": "Your journey, thoughtfully planned.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#F8F1EC",
+  "theme_color": "#D3BDB0",
+  "icons": [
+    { "src": "/caravan-favicon.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ]
+}

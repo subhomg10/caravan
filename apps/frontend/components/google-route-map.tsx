@@ -1,0 +1,175 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+
+type Coordinate = { lat: number; lng: number };
+type GoogleMapInstance = { fitBounds: (bounds: GoogleBounds) => void };
+type GoogleBounds = { extend: (point: Coordinate) => void };
+type GoogleMapsNamespace = {
+  Map: new (element: HTMLElement, options: Record<string, unknown>) => GoogleMapInstance;
+  Polyline: new (options: Record<string, unknown>) => unknown;
+  Marker: new (options: Record<string, unknown>) => unknown;
+  LatLngBounds: new () => GoogleBounds;
+};
+
+declare global {
+  interface Window {
+    google?: { maps?: GoogleMapsNamespace };
+  gm_authFailure?: () => void;
+  }
+}
+
+function decodePolyline(encoded: string): Coordinate[] {
+  const points: Coordinate[] = [];
+  let index = 0;
+  let latitude = 0;
+  let longitude = 0;
+
+  while (index < encoded.length) {
+    let result = 0;
+    let shift = 0;
+    let byte: number;
+    do {
+      if (index >= encoded.length) return points;
+      byte = encoded.charCodeAt(index++) - 63;
+      result |= (byte & 0x1f) << shift;
+      shift += 5;
+    } while (byte >= 0x20);
+    latitude += (result & 1) ? ~(result >> 1) : result >> 1;
+
+    result = 0;
+    shift = 0;
+    do {
+      if (index >= encoded.length) return points;
+      byte = encoded.charCodeAt(index++) - 63;
+      result |= (byte & 0x1f) << shift;
+      shift += 5;
+    } while (byte >= 0x20);
+    longitude += (result & 1) ? ~(result >> 1) : result >> 1;
+    points.push({ lat: latitude / 100_000, lng: longitude / 100_000 });
+  }
+
+  return points;
+}
+
+export function GoogleRouteMap({ encodedPolyline }: { encodedPolyline: string }) {
+  const mapElement = useRef<HTMLDivElement>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const browserKeys = (process.env.NEXT_PUBLIC_GOOGLE_MAPS_BROWSER_KEYS || process.env.NEXT_PUBLIC_GOOGLE_MAPS_BROWSER_KEY || "")
+    .split(/[;,]/).map((key) => key.trim()).filter(Boolean).filter((key, index, all) => all.indexOf(key) === index);
+
+  useEffect(() => {
+    if (!browserKeys.length || !encodedPolyline || !mapElement.current) return;
+    let active = true;
+    let script: HTMLScriptElement | null = null;
+    let activeKeyIndex = -1;
+    let completed = false;
+
+    const renderMap = (expectedKeyIndex = activeKeyIndex) => {
+      if (!active || !mapElement.current || completed || expectedKeyIndex !== activeKeyIndex) return;
+      const maps = window.google?.maps;
+      if (!maps) {
+        tryNextKey("Google Maps loaded without its map library.");
+        return;
+      }
+      const path = decodePolyline(encodedPolyline);
+      if (path.length < 2) {
+        setLoadError("The route provider did not return a usable path for the map.");
+        return;
+      }
+
+      completed = true;
+      const map = new maps.Map(mapElement.current, {
+        center: path[0],
+        zoom: 12,
+        mapTypeControl: false,
+        streetViewControl: false,
+        fullscreenControl: true,
+        clickableIcons: false,
+      });
+      new maps.Polyline({
+        path,
+        map,
+        geodesic: true,
+        strokeColor: "#69385C",
+        strokeOpacity: 0.86,
+        strokeWeight: 5,
+      });
+      new maps.Marker({ position: path[0], map, title: "Route origin", label: "A" });
+      new maps.Marker({ position: path[path.length - 1], map, title: "Route destination", label: "B" });
+
+      const bounds = new maps.LatLngBounds();
+      path.forEach((point) => bounds.extend(point));
+      map.fitBounds(bounds);
+    };
+
+    const tryNextKey = (reason?: string) => {
+      if (!active || completed) return;
+      activeKeyIndex += 1;
+      script?.remove();
+      // Google installs a global namespace even when a credential is rejected.
+      // Clear it between candidates so the next script can initialise cleanly.
+      if (activeKeyIndex > 0 && window.google) delete window.google;
+      if (activeKeyIndex >= browserKeys.length) {
+        setLoadError(reason || "Google Maps could not load with the configured browser keys. Check billing and Maps JavaScript API restrictions.");
+        return;
+      }
+      setLoadError(null);
+      const currentIndex = activeKeyIndex;
+      script = document.createElement("script");
+      script.id = "caravan-google-maps-script";
+      script.async = true;
+      script.defer = true;
+      script.src = `https://maps.googleapis.com/maps/api/js?key=${encodeURIComponent(browserKeys[currentIndex])}&v=weekly`;
+      // Allow Google's gm_authFailure callback to fire before treating the
+      // script as authenticated and constructing the map instance.
+      script.addEventListener("load", () => {
+        window.setTimeout(() => {
+          if (active && currentIndex === activeKeyIndex) renderMap(currentIndex);
+        }, 650);
+      }, { once: true });
+      script.addEventListener("error", () => {
+        if (active && currentIndex === activeKeyIndex) tryNextKey();
+      }, { once: true });
+      document.head.appendChild(script);
+    };
+
+    const previousAuthFailure = window.gm_authFailure;
+    window.gm_authFailure = () => {
+      if (active && !completed) tryNextKey("Google Maps rejected all configured browser keys. Check referrer restrictions and API permissions.");
+      previousAuthFailure?.();
+    };
+
+    if (window.google?.maps) {
+      renderMap();
+    } else {
+      tryNextKey();
+    }
+
+    return () => {
+      active = false;
+      if (script) {
+        script.removeEventListener("load", renderMap);
+        script.remove();
+      }
+      if (window.gm_authFailure) window.gm_authFailure = previousAuthFailure;
+    };
+  }, [browserKeys.join(","), encodedPolyline]);
+
+  if (!browserKeys.length) {
+    return (
+      <div className="google-map-unavailable">
+        <strong>The route is ready; the map key is not.</strong>
+        <p>Add <code>NEXT_PUBLIC_GOOGLE_MAPS_BROWSER_KEYS</code> to <code>apps/web/.env.local</code> and restart the web app to display the route here.</p>
+      </div>
+    );
+  }
+
+  return (
+    <div className="google-route-map-wrap">
+      {loadError && <p className="tool-error" role="alert">{loadError}</p>}
+      <div ref={mapElement} className="google-route-map" aria-label="Map showing the computed route" />
+      <small className="tool-source">Map data © Google. Route line and endpoints are based on the Routes API response.</small>
+    </div>
+  );
+}

@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="32" height="23" viewBox="0 0 64 46" fill="none">
+  <style>
+    @keyframes camperBob {
+      0%, 100% { transform: translateY(0px) rotate(0deg); }
+      30% { transform: translateY(-1.2px) rotate(-0.8deg); }
+      75% { transform: translateY(-0.8px) rotate(0.7deg); }
+    }
+    @keyframes wheelTurn {
+      from { transform: rotate(0deg); }
+      to { transform: rotate(360deg); }
+    }
+    .camper-body { animation: camperBob 0.62s ease-in-out infinite; transform-origin: 32px 24px; }
+    .wheel-rear { animation: wheelTurn 0.85s linear infinite; transform-origin: 18px 37px; }
+    .wheel-front { animation: wheelTurn 0.85s linear infinite; transform-origin: 48px 36px; }
+  </style>
+
+  <!-- Camper Body Group -->
+  <g class="camper-body">
+    <!-- Low-profile Roof Vent -->
+    <rect x="27.5" y="4" width="9.5" height="3.2" rx="1.6" fill="#663B51"/>
+
+    <!-- Main Camper Shell Outline & Upper Cabin -->
+    <path d="M8.5 34.5 L10 14.5 C10.4 9.6 14 7.5 19.5 7.5 L42.8 7.5 C48.8 7.5 52.2 10.6 55.2 19.2 L57.2 25.8 L57.2 32.5 C57.2 33.8 56.1 34.8 54.6 34.8 L53.6 34.8 A6 6 0 0 0 42.4 34.8 L23.6 34.8 A6 6 0 0 0 12.4 34.8 L10.2 34.8 C9 34.8 8.4 34.1 8.5 34.5 Z" fill="#FBF7F5" stroke="#663B51" stroke-width="3" stroke-linejoin="round"/>
+
+    <!-- Solid Plum Lower Skirt / Chassis Band with Wheel Arches -->
+    <path d="M9.1 26.8 L56.8 24.8 L57.1 32.8 C57.1 34 56.1 34.8 54.7 34.8 L53.6 34.8 A6 6 0 0 0 42.4 34.8 L23.6 34.8 A6 6 0 0 0 12.4 34.8 L10.2 34.8 C9.2 34.8 8.7 34.1 8.8 33.1 Z" fill="#663B51"/>
+
+    <!-- Left Rear Window -->
+    <rect x="14.2" y="12.8" width="9.8" height="7.2" rx="2.2" fill="#663B51"/>
+
+    <!-- Center Tall Camper Door -->
+    <rect x="27.2" y="12.2" width="8.2" height="21.8" rx="2.4" fill="#663B51"/>
+    <!-- Upper Door Window Cutout -->
+    <rect x="29.1" y="14.6" width="4.4" height="4.4" rx="1" fill="#FBF7F5"/>
+
+    <!-- Right Front Sloped Cab Window -->
+    <path d="M39.2 12.2 L45.6 12.2 C47.7 12.2 49.2 13.4 50 15.6 L51 18.4 C51.4 19.4 50.7 20.1 49.6 20.1 L39.2 20.1 C38.2 20.1 37.7 19.5 37.7 18.6 L37.7 13.7 C37.7 12.8 38.2 12.2 39.2 12.2 Z" fill="#663B51"/>
+  </g>
+
+  <!-- Rear Wheel -->
+  <g class="wheel-rear">
+    <circle cx="18" cy="37" r="4.4" fill="#FBF7F5" stroke="#663B51" stroke-width="2.6"/>
+    <circle cx="18" cy="34.9" r="0.85" fill="#663B51"/>
+  </g>
+
+  <!-- Front Wheel -->
+  <g class="wheel-front">
+    <circle cx="48" cy="36" r="4.4" fill="#FBF7F5" stroke="#663B51" stroke-width="2.6"/>
+    <circle cx="48" cy="33.9" r="0.85" fill="#663B51"/>
+  </g>
+</svg>

@@ -1,0 +1,103 @@
+.caravan-music {
+  position: fixed;
+  right: calc(24px + env(safe-area-inset-right, 0px));
+  bottom: calc(24px + env(safe-area-inset-bottom, 0px));
+  z-index: 40;
+}
+
+.caravan-music-button {
+  display: grid;
+  place-items: center;
+  width: 50px;
+  height: 50px;
+  padding: 0;
+  border: 1px solid #e1d9c966;
+  border-radius: 50%;
+  background: #537359;
+  color: #e1d9c9;
+  box-shadow: 0 3px 12px #af78584d;
+  transition: transform 180ms ease, opacity 180ms ease, box-shadow 180ms ease;
+}
+
+.caravan-music-button svg {
+  width: 23px;
+  height: 23px;
+}
+
+@media (hover: hover) {
+  .caravan-music-button:hover {
+    transform: scale(1.05);
+    opacity: 0.94;
+    box-shadow: 0 4px 14px #af785866;
+  }
+}
+
+.caravan-music-button:active {
+  transform: scale(0.96);
+}
+
+.caravan-music-button:focus-visible {
+  outline: 2px solid #4e7581;
+  outline-offset: 3px;
+  box-shadow: 0 0 0 3px #e1d9c9;
+}
+
+.caravan-music-waves path {
+  animation: caravan-music-wave 1.8s ease-in-out infinite;
+}
+
+.caravan-music-waves path + path {
+  animation-delay: 220ms;
+}
+
+@keyframes caravan-music-wave {
+  0%, 100% { opacity: 0.8; }
+  50% { opacity: 0.45; }
+}
+
+.caravan-music-status {
+  position: absolute;
+  right: calc(100% + 10px);
+  bottom: 0;
+  width: max-content;
+  max-width: min(240px, calc(100vw - 96px));
+  padding: 8px 12px;
+  border: 1px solid #4e7581;
+  border-radius: 8px;
+  background: #e1d9c9;
+  color: #2a2028;
+  font-size: 12px;
+  line-height: 1.4;
+  pointer-events: none;
+}
+
+.caravan-music-status:empty {
+  clip-path: inset(50%);
+}
+
+@media (max-width: 760px) {
+  .caravan-music {
+    right: calc(18px + env(safe-area-inset-right, 0px));
+    bottom: calc(18px + env(safe-area-inset-bottom, 0px));
+  }
+
+  .caravan-music-button {
+    width: 46px;
+    height: 46px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .caravan-music-button {
+    transition: none;
+  }
+
+  .caravan-music-button:hover,
+  .caravan-music-button:active {
+    transform: none;
+  }
+
+  .caravan-music-waves path {
+    animation: none;
+  }
+}

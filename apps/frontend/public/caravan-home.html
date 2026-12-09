@@ -1,0 +1,3068 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <base target="_top" />
+  <title>CARAVAN — Make Room For Somewhere New</title>
+  <meta name="theme-color" content="#D3BDB0" />
+  <link rel="icon" href="/caravan-favicon.png" type="image/png" sizes="512x512" /><link rel="apple-touch-icon" href="/caravan-favicon.png" />
+
+  <!-- Google Fonts: Cormorant Garamond, Plus Jakarta Sans, Space Mono -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,400;0,500;0,600;0,700;1,400;1,500&family=Manrope:wght@400;500;600;700;800&family=Space+Mono:wght@400;700&display=swap" rel="stylesheet" />
+
+  <!-- Three.js r128 -->
+  <script defer src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+
+  <!-- GSAP & ScrollTrigger -->
+  <script defer src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.5/gsap.min.js"></script>
+  <script defer src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.5/ScrollTrigger.min.js"></script>
+
+  <!-- =====================================================================
+       CARAVAN SERVICE CONFIGURATION (EASY NEXT.JS / CMS INTEGRATION)
+       Edit, reorder, or add a 7th service object below. The layout and 3D road
+       waypoints automatically adapt and alternate RIGHT / LEFT placement.
+  ====================================================================== -->
+  <script>
+    window.CARAVAN_SERVICES_CONFIG = [
+      {
+        id: "service-01",
+        number: "01",
+        category: "THE BIG PICTURE",
+        heading: "Plan a trip",
+        description: "Find destinations, build a day-by-day route and see what the trip may cost.",
+        ctaLabel: "Open service",
+        href: "/plan"
+      },
+      {
+        id: "service-02",
+        number: "02",
+        category: "SOMEWHERE TO START",
+        heading: "Explore places",
+        description: "Search cities, towns and places. Get the context before you commit.",
+        ctaLabel: "Open service",
+        href: "/explore"
+      },
+      {
+        id: "service-03",
+        number: "03",
+        category: "OFF THE OBVIOUS ROUTE",
+        heading: "Local finds",
+        description: "Find food, culture, quiet corners and useful stops in the city.",
+        ctaLabel: "Open service",
+        href: "/local"
+      },
+      {
+        id: "service-04",
+        number: "04",
+        category: "A TRAVEL-MINDED SECOND OPINION",
+        heading: "Ask Caravan",
+        description: "Talk through a trip idea, a travel question or the details in between.",
+        ctaLabel: "Open service",
+        href: "/ask"
+      },
+      {
+        id: "service-05",
+        number: "05",
+        category: "THE PRACTICAL DETAILS",
+        heading: "Travel tools",
+        description: "Check destination weather, reference exchange rates and local events.",
+        ctaLabel: "Open service",
+        href: "/tools"
+      },
+      {
+        id: "service-06",
+        number: "06",
+        category: "KEEP THE GOOD BITS",
+        heading: "My trips",
+        description: "Return to the itineraries and trip details you have saved.",
+        ctaLabel: "Open service",
+        href: "/trips"
+      },
+      {
+        id: "service-07",
+        number: "07",
+        category: "A GOOD NIGHT & A GOOD MEAL",
+        heading: "Lodging & fooding",
+        description: "Find nearby hotels, guest houses, cafés and restaurants with ratings, price indicators and useful links.",
+        ctaLabel: "Find stays & food",
+        href: "/stay"
+      },
+      {
+        id: "service-08",
+        number: "08",
+        category: "THE LITTLE DETOUR",
+        heading: "Take a break",
+        description: "Step away from the itinerary for a moment with a small browser game.",
+        ctaLabel: "Play Paper Trails",
+        href: "/play"
+      }
+    ];
+  </script>
+
+  <style>
+    html, body { cursor: url("/caravan-cursor.svg") 4 4, auto; }
+    a, button, [role="button"], .rail-item { cursor: url("/caravan-cursor.svg") 4 4, pointer; }
+
+    :root {
+      /* Extracted Coolors Palette */
+      --almond-silk: #D3BDB0;
+      --khaki-beige: #C1AE9F;
+      --dusty-olive: #89937C;
+      --taupe-grey: #715B64;
+      --blackberry-cream: #69385C;
+
+      /* Supporting Tonal Anchors */
+      --silk-light: #EAE0D9;
+      --silk-surface: #DFCFC5;
+      --deep-espresso: #261B21;
+      --asphalt-charcoal: #2B2427;
+
+      --font-sans: 'Manrope', -apple-system, BlinkMacSystemFont, sans-serif;
+      --font-serif: 'Cormorant Garamond', Georgia, serif;
+      --font-mono: 'Space Mono', monospace;
+    }
+
+    *, *::before, *::after {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html {
+      background-color: var(--almond-silk);
+      color: var(--deep-espresso);
+      font-family: var(--font-sans);
+      overflow-x: hidden;
+      scroll-behavior: auto;
+    }
+
+    body {
+      background-color: var(--almond-silk);
+      color: var(--deep-espresso);
+      overflow-x: hidden;
+      -webkit-font-smoothing: antialiased;
+      -moz-osx-font-smoothing: grayscale;
+    }
+
+    body.intro-locked {
+      overflow: hidden;
+      height: 100vh;
+    }
+
+    ::selection {
+      background-color: var(--blackberry-cream);
+      color: var(--silk-light);
+    }
+
+    /* Subtle Editorial Paper Grain */
+    .editorial-grain {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      z-index: 60;
+      opacity: 0.032;
+      background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noiseFilter'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.82' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noiseFilter)'/%3E%3C/svg%3E");
+    }
+
+    /* =====================================================================
+       EXPERIENCE 01: FULL-SCREEN AEROPLANE INTRODUCTION
+    ====================================================================== */
+    #intro-overlay {
+      position: fixed;
+      inset: 0;
+      z-index: 50;
+      background: radial-gradient(circle at 50% 45%, var(--silk-light) 0%, var(--almond-silk) 62%, var(--khaki-beige) 100%);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+    }
+
+    #intro-canvas {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100vh;
+      pointer-events: none;
+      z-index: 52;
+    }
+
+    #aero-wipe {
+      position: fixed;
+      inset: 0;
+      z-index: 54;
+      pointer-events: none;
+      background: radial-gradient(circle at center, var(--silk-light) 0%, var(--almond-silk) 55%, var(--dusty-olive) 100%);
+      opacity: 0;
+      transform: scale(0.96);
+    }
+
+    .intro-top-bar {
+      position: fixed;
+      top: 0;
+      left: 0;
+      right: 0;
+      z-index: 55;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 1.5rem 2rem;
+    }
+
+    .intro-stamp {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.65rem;
+      font-family: var(--font-mono);
+      font-size: 0.6875rem;
+      letter-spacing: 0.22em;
+      text-transform: uppercase;
+      color: var(--deep-espresso);
+      opacity: 0.86;
+    }
+
+    .brand-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background-color: var(--blackberry-cream);
+      display: inline-block;
+      flex-shrink: 0;
+    }
+
+    #skip-intro-btn {
+      position: relative;
+      z-index: 56;
+      background: rgba(234, 224, 217, 0.72);
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+      border: 1px solid rgba(105, 56, 92, 0.28);
+      color: var(--deep-espresso);
+      font-family: var(--font-mono);
+      font-size: 0.6875rem;
+      letter-spacing: 0.18em;
+      text-transform: uppercase;
+      padding: 0.5rem 1rem;
+      border-radius: 999px;
+      cursor: pointer;
+      transition: all 0.28s ease;
+    }
+
+    #skip-intro-btn:hover {
+      border-color: var(--blackberry-cream);
+      color: var(--silk-light);
+      background: var(--blackberry-cream);
+    }
+
+    #intro-lockup {
+      position: relative;
+      z-index: 53;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 0 1.5rem;
+      text-align: center;
+    }
+
+    .intro-main-row {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 0.75rem;
+    }
+
+    @media (min-width: 768px) {
+      .intro-main-row {
+        flex-direction: row;
+        gap: 1.75rem;
+      }
+    }
+
+    #depart-trigger {
+      position: relative;
+      z-index: 55;
+      background: transparent;
+      border: none;
+      cursor: pointer;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 0.25rem;
+      outline: none;
+    }
+
+    #plane-target-box {
+      width: 150px;
+      height: 110px;
+      position: relative;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    @media (min-width: 768px) {
+      #plane-target-box {
+        width: 210px;
+        height: 145px;
+      }
+    }
+
+    .depart-ring {
+      position: absolute;
+      inset: 8px;
+      border-radius: 50%;
+      border: 1px dashed rgba(105, 56, 92, 0.45);
+      opacity: 0;
+      transform: scale(0.92);
+      transition: all 0.35s cubic-bezier(0.22, 1, 0.36, 1);
+      pointer-events: none;
+    }
+
+    #depart-trigger:hover .depart-ring,
+    #depart-trigger:focus-visible .depart-ring {
+      opacity: 1;
+      transform: scale(1.04);
+    }
+
+    .caravan-hero-word {
+      font-family: var(--font-sans);
+      font-weight: 800;
+      letter-spacing: -0.045em;
+      line-height: 0.9;
+      font-size: clamp(3.35rem, 11.5vw, 10.5rem);
+      color: var(--deep-espresso);
+      user-select: none;
+    }
+
+    .intro-tagline-wrap {
+      margin-top: 1.35rem;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 1.15rem;
+    }
+
+    .intro-tagline {
+      font-family: var(--font-serif);
+      font-style: italic;
+      font-weight: 500;
+      font-size: clamp(1.35rem, 2.6vw, 2.05rem);
+      color: var(--taupe-grey);
+      letter-spacing: -0.01em;
+    }
+
+    .depart-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.65rem;
+      padding: 0.72rem 1.5rem;
+      border-radius: 999px;
+      border: 1px solid rgba(105, 56, 92, 0.32);
+      background: rgba(234, 224, 217, 0.78);
+      font-family: var(--font-mono);
+      font-size: 0.72rem;
+      letter-spacing: 0.2em;
+      text-transform: uppercase;
+      color: var(--deep-espresso);
+      cursor: pointer;
+      transition: all 0.32s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .depart-pill:hover,
+    #depart-trigger:hover ~ .intro-tagline-wrap .depart-pill {
+      background: var(--blackberry-cream);
+      border-color: var(--blackberry-cream);
+      color: var(--silk-light);
+      transform: translateY(-1px);
+      box-shadow: 0 12px 24px -8px rgba(105, 56, 92, 0.38);
+    }
+
+    .depart-pill svg {
+      color: var(--blackberry-cream);
+      transition: transform 0.32s ease, color 0.32s ease;
+    }
+
+    .depart-pill:hover svg,
+    #depart-trigger:hover ~ .intro-tagline-wrap .depart-pill svg {
+      color: var(--silk-light);
+      transform: translateX(4px);
+    }
+
+    /* =====================================================================
+       EXPERIENCE 02: FIXED 3D JOURNEY CANVAS & NAVIGATION
+    ====================================================================== */
+    #journey-canvas-wrap {
+      position: fixed;
+      inset: 0;
+      z-index: 1;
+      pointer-events: none;
+      background: linear-gradient(180deg, var(--silk-light) 0%, var(--almond-silk) 65%, var(--khaki-beige) 100%);
+    }
+
+    #journey-canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+
+    /* Fallback Static Journey Visual if WebGL is unavailable */
+    #webgl-fallback {
+      display: none;
+      position: fixed;
+      inset: 0;
+      z-index: 1;
+      pointer-events: none;
+      background: linear-gradient(180deg, var(--silk-light) 0%, var(--almond-silk) 55%, var(--khaki-beige) 100%);
+    }
+
+    #webgl-fallback svg {
+      width: 100%;
+      height: 100%;
+      opacity: 0.52;
+    }
+
+    /* Top Minimal Editorial Header */
+    #main-nav {
+      position: fixed;
+      top: 0;
+      left: 0;
+      right: 0;
+      z-index: 40;
+      background: rgba(211, 189, 176, 0.84);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border-bottom: 1px solid rgba(113, 91, 100, 0.18);
+    }
+
+    .nav-inner {
+      max-width: 1340px;
+      margin: 0 auto;
+      padding: 0 1.5rem;
+      height: 4.5rem;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    @media (min-width: 768px) {
+      .nav-inner {
+        padding: 0 2.75rem;
+        height: 5rem;
+      }
+    }
+
+    .brand-link {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.65rem;
+      text-decoration: none;
+      color: var(--deep-espresso);
+    }
+
+    .brand-wordmark {
+      font-family: var(--font-sans);
+      font-weight: 800;
+      font-size: 1.15rem;
+      letter-spacing: 0.2em;
+    }
+
+    .nav-actions {
+      display: flex;
+      align-items: center;
+      gap: 1rem;
+    }
+
+    #nav-stop-indicator {
+      display: none;
+      font-family: var(--font-mono);
+      font-size: 0.6875rem;
+      letter-spacing: 0.18em;
+      text-transform: uppercase;
+      color: var(--taupe-grey);
+    }
+
+    @media (min-width: 640px) {
+      #nav-stop-indicator {
+        display: inline-block;
+      }
+    }
+
+    .nav-btn-ghost {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.45rem;
+      padding: 0.45rem 0.9rem;
+      border-radius: 999px;
+      border: 1px solid rgba(113, 91, 100, 0.35);
+      background: rgba(234, 224, 217, 0.42);
+      color: var(--deep-espresso);
+      font-family: var(--font-mono);
+      font-size: 0.65rem;
+      letter-spacing: 0.15em;
+      text-transform: uppercase;
+      cursor: pointer;
+      transition: all 0.25s ease;
+    }
+
+    .nav-btn-ghost:hover {
+      border-color: var(--blackberry-cream);
+      color: var(--blackberry-cream);
+      background: rgba(234, 224, 217, 0.85);
+    }
+
+    .nav-btn-plan {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.45rem;
+      padding: 0.5rem 1.05rem;
+      border-radius: 999px;
+      background: var(--blackberry-cream);
+      color: var(--silk-light);
+      text-decoration: none;
+      font-family: var(--font-mono);
+      font-size: 0.65rem;
+      letter-spacing: 0.15em;
+      text-transform: uppercase;
+      transition: background-color 0.25s ease, transform 0.25s ease;
+    }
+
+    .nav-btn-plan:hover {
+      background: var(--taupe-grey);
+      transform: translateY(-1px);
+    }
+
+    /* Fixed Vertical Route Progress Rail (Desktop) */
+    #route-rail {
+      display: none;
+    }
+
+    @media (min-width: 1120px) {
+      #route-rail {
+        position: fixed;
+        right: 1.75rem;
+        top: 50%;
+        transform: translateY(-50%);
+        z-index: 35;
+        display: flex;
+        flex-direction: column;
+        align-items: flex-end;
+        gap: 0.95rem;
+        padding: 0.85rem 0.65rem;
+        border-radius: 999px;
+        background: rgba(234, 224, 217, 0.55);
+        backdrop-filter: blur(8px);
+        -webkit-backdrop-filter: blur(8px);
+        border: 1px solid rgba(113, 91, 100, 0.18);
+      }
+    }
+
+    .rail-item {
+      background: transparent;
+      border: none;
+      display: flex;
+      align-items: center;
+      gap: 0.65rem;
+      cursor: pointer;
+      padding: 0.15rem;
+    }
+
+    .rail-label {
+      font-family: var(--font-mono);
+      font-size: 0.625rem;
+      letter-spacing: 0.18em;
+      color: var(--taupe-grey);
+      transition: color 0.3s ease;
+    }
+
+    .rail-dot {
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+      border: 1.5px solid var(--taupe-grey);
+      background: var(--almond-silk);
+      transition: all 0.32s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .rail-item.is-active .rail-dot {
+      background: var(--blackberry-cream);
+      border-color: var(--blackberry-cream);
+      transform: scale(1.35);
+    }
+
+    .rail-item.is-active .rail-label {
+      color: var(--blackberry-cream);
+      font-weight: 700;
+    }
+
+    /* =====================================================================
+       SCROLLABLE MAIN JOURNEY SECTIONS
+    ====================================================================== */
+    main#top {
+      position: relative;
+      z-index: 10;
+    }
+
+    /* Opening Hero Section */
+    .journey-hero {
+      max-width: 1340px;
+      margin: 0 auto;
+      min-height: 82vh;
+      padding: 8.5rem 1.5rem 3.5rem;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+    }
+
+    @media (min-width: 768px) {
+      .journey-hero {
+        min-height: 86vh;
+        padding: 10rem 2.75rem 4rem;
+      }
+    }
+
+    .hero-eyebrow {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.75rem;
+      margin-bottom: 1.25rem;
+    }
+
+    .hero-eyebrow-accent {
+      font-family: var(--font-mono);
+      font-size: 0.7rem;
+      font-weight: 700;
+      letter-spacing: 0.22em;
+      text-transform: uppercase;
+      color: var(--blackberry-cream);
+    }
+
+    .hero-eyebrow-rule {
+      width: 2rem;
+      height: 1px;
+      background: rgba(113, 91, 100, 0.42);
+    }
+
+    .hero-eyebrow-sub {
+      font-family: var(--font-mono);
+      font-size: 0.7rem;
+      letter-spacing: 0.2em;
+      text-transform: uppercase;
+      color: var(--taupe-grey);
+    }
+
+    .hero-title {
+      font-family: var(--font-serif);
+      font-weight: 500;
+      font-size: clamp(3.15rem, 6.8vw, 5.85rem);
+      line-height: 0.96;
+      letter-spacing: -0.02em;
+      color: var(--deep-espresso);
+      max-width: 15ch;
+    }
+
+    .hero-title em {
+      font-style: italic;
+      font-weight: 400;
+      color: var(--blackberry-cream);
+    }
+
+    .line-mask {
+      overflow: hidden;
+      display: block;
+    }
+
+    .line-inner {
+      display: block;
+    }
+
+    .hero-lead {
+      margin-top: 1.5rem;
+      font-size: clamp(1rem, 1.4vw, 1.175rem);
+      line-height: 1.65;
+      color: var(--taupe-grey);
+      max-width: 39ch;
+      background: rgba(234, 224, 217, 0.76);
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+      padding: 0.95rem 1.2rem;
+      border-radius: 14px;
+      border: 1px solid rgba(113, 91, 100, 0.16);
+    }
+
+    .hero-footer-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding-top: 1.5rem;
+      margin-top: 3rem;
+      border-top: 1px solid rgba(113, 91, 100, 0.24);
+      font-family: var(--font-mono);
+      font-size: 0.7rem;
+      letter-spacing: 0.2em;
+      text-transform: uppercase;
+    }
+
+    .scroll-cue {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.65rem;
+      color: var(--deep-espresso);
+    }
+
+    .pulse-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: var(--blackberry-cream);
+      animation: softPulse 2.2s infinite ease-in-out;
+    }
+
+    @keyframes softPulse {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.35; transform: scale(0.8); }
+    }
+
+    /* =====================================================================
+       SERVICE CHECKPOINTS & EDITORIAL CARDS (ALTERNATING RIGHT / LEFT)
+    ====================================================================== */
+    #journey-scroll-track {
+      max-width: 1340px;
+      margin: 0 auto;
+      padding: 0 1.25rem;
+      position: relative;
+    }
+
+    @media (min-width: 768px) {
+      #journey-scroll-track {
+        padding: 0 2.75rem;
+      }
+    }
+
+    .service-checkpoint {
+      min-height: 88vh;
+      display: flex;
+      align-items: center;
+      padding: 3rem 0;
+    }
+
+    @media (min-width: 900px) {
+      .service-checkpoint {
+        min-height: 96vh;
+        padding: 4rem 0;
+      }
+
+      /* Odd indices (01, 03, 05, 07) -> RIGHT SIDE */
+      .service-checkpoint.align-right {
+        justify-content: flex-end;
+      }
+
+      /* Even indices (02, 04, 06) -> LEFT SIDE */
+      .service-checkpoint.align-left {
+        justify-content: flex-start;
+      }
+    }
+
+    .service-card {
+      width: 100%;
+      max-width: 440px;
+      background: rgba(234, 224, 217, 0.90);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border: 1px solid rgba(113, 91, 100, 0.22);
+      border-top: 2.5px solid var(--dusty-olive);
+      border-radius: 18px;
+      padding: 1.85rem 1.75rem;
+      box-shadow:
+        0 20px 45px -18px rgba(38, 27, 33, 0.16),
+        0 4px 12px -2px rgba(113, 91, 100, 0.08);
+      transition:
+        border-color 0.45s ease,
+        box-shadow 0.45s ease,
+        transform 0.45s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    @media (min-width: 768px) {
+      .service-card {
+        padding: 2.35rem 2.25rem;
+      }
+    }
+
+    @media (max-width: 899px) {
+      .service-card {
+        max-width: 100%;
+        margin-top: 14vh;
+      }
+    }
+
+    .service-card.is-active {
+      border-color: rgba(105, 56, 92, 0.35);
+      border-top-color: var(--blackberry-cream);
+      box-shadow:
+        0 26px 55px -16px rgba(38, 27, 33, 0.22),
+        0 8px 20px -4px rgba(105, 56, 92, 0.14);
+    }
+
+    .card-meta-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.75rem;
+      margin-bottom: 1.15rem;
+    }
+
+    .card-number-pill {
+      display: inline-flex;
+      align-items: center;
+      padding: 0.28rem 0.72rem;
+      border-radius: 999px;
+      background: rgba(137, 147, 124, 0.22);
+      border: 1px solid rgba(137, 147, 124, 0.45);
+      font-family: var(--font-mono);
+      font-size: 0.65rem;
+      font-weight: 700;
+      letter-spacing: 0.2em;
+      text-transform: uppercase;
+      color: var(--deep-espresso);
+      transition: all 0.35s ease;
+    }
+
+    .service-card.is-active .card-number-pill {
+      background: var(--blackberry-cream);
+      border-color: var(--blackberry-cream);
+      color: var(--silk-light);
+    }
+
+    .card-category {
+      font-family: var(--font-mono);
+      font-size: 0.65rem;
+      letter-spacing: 0.18em;
+      text-transform: uppercase;
+      color: var(--taupe-grey);
+    }
+
+    .card-divider {
+      width: 2.5rem;
+      height: 1.5px;
+      background: var(--dusty-olive);
+      margin-bottom: 1.15rem;
+      transition: width 0.45s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.35s ease;
+    }
+
+    .service-card.is-active .card-divider {
+      width: 3.75rem;
+      background: var(--blackberry-cream);
+    }
+
+    .card-heading {
+      font-family: var(--font-serif);
+      font-weight: 600;
+      font-size: clamp(1.75rem, 2.7vw, 2.25rem);
+      line-height: 1.12;
+      color: var(--deep-espresso);
+      margin-bottom: 0.85rem;
+      letter-spacing: -0.01em;
+    }
+
+    .card-description {
+      font-family: var(--font-sans);
+      font-size: 0.95rem;
+      line-height: 1.65;
+      color: var(--taupe-grey);
+      margin-bottom: 1.6rem;
+    }
+
+    .card-cta {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.6rem;
+      text-decoration: none;
+      font-family: var(--font-mono);
+      font-size: 0.72rem;
+      font-weight: 700;
+      letter-spacing: 0.16em;
+      text-transform: uppercase;
+      color: var(--deep-espresso);
+      padding-bottom: 0.3rem;
+      border-bottom: 1px solid rgba(113, 91, 100, 0.38);
+      transition: color 0.28s ease, border-color 0.28s ease;
+    }
+
+    .card-cta svg {
+      color: var(--blackberry-cream);
+      transition: transform 0.3s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .card-cta:hover {
+      color: var(--blackberry-cream);
+      border-color: var(--blackberry-cream);
+    }
+
+    .card-cta:hover svg {
+      transform: translateX(5px);
+    }
+
+    /* =====================================================================
+       FINAL DESTINATION SECTION
+    ====================================================================== */
+    #final-destination {
+      position: relative;
+      z-index: 20;
+      padding: 6rem 1.25rem 7rem;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    @media (min-width: 768px) {
+      #final-destination {
+        padding: 8rem 2.75rem 9rem;
+      }
+    }
+
+    .final-card {
+      width: 100%;
+      max-width: 820px;
+      background: rgba(234, 224, 217, 0.92);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      border: 1px solid rgba(105, 56, 92, 0.24);
+      border-top: 3px solid var(--blackberry-cream);
+      border-radius: 24px;
+      padding: 3rem 1.75rem;
+      text-align: center;
+      box-shadow:
+        0 32px 70px -20px rgba(38, 27, 33, 0.2),
+        0 6px 20px -4px rgba(137, 147, 124, 0.16);
+    }
+
+    @media (min-width: 768px) {
+      .final-card {
+        padding: 4.5rem 4rem;
+      }
+    }
+
+    .final-eyebrow {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.65rem;
+      font-family: var(--font-mono);
+      font-size: 0.72rem;
+      font-weight: 700;
+      letter-spacing: 0.24em;
+      text-transform: uppercase;
+      color: var(--blackberry-cream);
+      margin-bottom: 1.5rem;
+    }
+
+    .final-headline {
+      font-family: var(--font-serif);
+      font-weight: 600;
+      font-size: clamp(2.45rem, 5.4vw, 4.35rem);
+      line-height: 1.02;
+      letter-spacing: -0.02em;
+      color: var(--deep-espresso);
+      margin-bottom: 1.4rem;
+    }
+
+    .final-copy {
+      font-family: var(--font-sans);
+      font-size: clamp(1rem, 1.5vw, 1.15rem);
+      line-height: 1.68;
+      color: var(--taupe-grey);
+      max-width: 48ch;
+      margin: 0 auto 2.5rem;
+    }
+
+    .final-primary-cta {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 0.85rem;
+      padding: 1.15rem 2.35rem;
+      border-radius: 999px;
+      background: var(--blackberry-cream);
+      color: var(--silk-light);
+      text-decoration: none;
+      font-family: var(--font-mono);
+      font-size: 0.8rem;
+      font-weight: 700;
+      letter-spacing: 0.18em;
+      text-transform: uppercase;
+      box-shadow: 0 14px 30px -10px rgba(105, 56, 92, 0.44);
+      transition: all 0.32s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .final-primary-cta:hover {
+      background: var(--taupe-grey);
+      transform: translateY(-2px);
+      box-shadow: 0 18px 36px -10px rgba(113, 91, 100, 0.48);
+    }
+
+    .final-primary-cta .cta-arrow {
+      font-size: 1.1rem;
+      transition: transform 0.3s ease;
+    }
+
+    .final-primary-cta:hover .cta-arrow {
+      transform: translateX(5px);
+    }
+  
+    /* Final visual polish: readable navigation and descriptions. */
+    #main-nav { transition: transform .3s ease, opacity .3s ease, box-shadow .3s ease; will-change: transform; }
+    #main-nav.nav-hidden { transform: translateY(-110%); opacity: 0; pointer-events: none; }
+    .nav-inner { gap: 1rem; }
+    .brand-link { flex: 0 0 auto; gap: .5rem; }
+    .brand-icon { display: block; width: 38px; height: 38px; object-fit: contain; }
+    .brand-wordmark { font-size: 1rem; letter-spacing: .16em; }
+    .home-primary-nav { display: flex; align-items: center; justify-content: center; gap: clamp(.75rem, 1.2vw, 1.25rem); min-width: 0; }
+    .home-primary-nav a { position: relative; padding: .75rem 0; color: rgba(38,27,33,.78); text-decoration: none; white-space: nowrap; font: 700 .8rem/1.2 var(--font-sans); transition: color .2s ease; }
+    .home-primary-nav a::after { content: ''; position: absolute; left: 0; right: 100%; bottom: .45rem; height: 1px; background: var(--blackberry-cream); transition: right .2s ease; }
+    .home-primary-nav a:hover { color: var(--blackberry-cream); }
+    .home-primary-nav a:hover::after { right: 0; }
+    .nav-actions { gap: .65rem; flex: 0 0 auto; }
+    #nav-stop-indicator { font-size: .58rem; letter-spacing: .1em; }
+    .nav-btn-ghost, .nav-btn-plan { min-height: 2.55rem; padding: 0 .85rem; font-size: .68rem; white-space: nowrap; }
+    .home-menu-toggle { display: none; width: 42px; height: 42px; border-radius: 50%; border: 1px solid rgba(113,91,100,.35); background: rgba(234,224,217,.72); }
+    .home-menu-toggle span { display: block; width: 17px; height: 1.5px; margin: 4px auto; background: var(--deep-espresso); transition: transform .2s ease; }
+    .home-menu-toggle.is-open span:first-child { transform: translateY(2.75px) rotate(45deg); }
+    .home-menu-toggle.is-open span:last-child { transform: translateY(-2.75px) rotate(-45deg); }
+    .service-card { display: flex; flex-direction: column; min-height: 310px; }
+    .card-description { font-size: 1rem; line-height: 1.75; }
+    .card-cta { margin-top: auto; }
+    .card-category, .card-number-pill { font-size: .68rem; }
+    .card-cta { font-size: .78rem; }
+    @media (max-width: 1250px) and (min-width: 901px) {
+      #nav-stop-indicator { display: none; }
+      .home-primary-nav { gap: .8rem; }
+      .home-primary-nav a { font-size: .7rem; }
+    }
+    @media (max-width: 900px) {
+      .nav-inner { height: 4.35rem !important; padding-inline: 1.1rem !important; }
+      .home-menu-toggle { display: block; margin-left: auto; }
+      .home-primary-nav { display: none; position: absolute; top: 100%; left: 0; right: 0; flex-direction: column; align-items: stretch; gap: 0; padding: .5rem 1.4rem 1.2rem; background: rgba(234,224,217,.98); border-bottom: 1px solid rgba(113,91,100,.2); box-shadow: 0 14px 25px rgba(38,27,33,.08); }
+      .home-primary-nav.is-open { display: flex; }
+      .home-primary-nav a { padding: .8rem .1rem; border-bottom: 1px solid rgba(113,91,100,.15); font-size: .88rem; }
+      .home-primary-nav a::after { display: none; }
+      .nav-actions { display: none; }
+      .brand-wordmark { font-size: 1rem; }
+    }
+    @media (max-width: 500px) {
+      .brand-icon { width: 34px; height: 34px; }
+      .brand-wordmark { font-size: .9rem; }
+      .card-description { font-size: .95rem; }
+    }
+</style>
+</head>
+<body class="intro-locked">
+
+  <!-- Subtle Editorial Paper Grain -->
+  <div class="editorial-grain" aria-hidden="true"></div>
+
+  <!-- =====================================================================
+       EXPERIENCE 01 — THE CARAVAN AEROPLANE INTRODUCTION
+  ====================================================================== -->
+  <section id="intro-overlay" aria-label="Caravan Departure Introduction">
+    <canvas id="intro-canvas"></canvas>
+    <div id="aero-wipe" aria-hidden="true"></div>
+
+    <!-- Top Minimalist Stamp & Skip Intro -->
+    <div class="intro-top-bar">
+      <div id="intro-stamp" class="intro-stamp">
+        <span class="brand-dot"></span>
+        <span>CARAVAN — OVERLAND TRAVEL</span>
+      </div>
+      <button id="skip-intro-btn" type="button" aria-label="Skip introduction animation">
+        Skip Intro →
+      </button>
+    </div>
+
+    <!-- Centered Lockup: [3D Aeroplane] + [CARAVAN] + Tagline -->
+    <div id="intro-lockup">
+      <div class="intro-main-row">
+        <button
+          id="depart-trigger"
+          type="button"
+          aria-label="Launch Caravan flight introduction"
+        >
+          <div id="plane-target-box">
+            <span class="depart-ring"></span>
+          </div>
+        </button>
+
+        <h1 id="intro-caravan-title" class="caravan-hero-word">
+          CARAVAN
+        </h1>
+      </div>
+
+      <div id="intro-tagline-wrap" class="intro-tagline-wrap">
+        <p class="intro-tagline">Make room for somewhere new.</p>
+        <button id="depart-pill-btn" type="button" class="depart-pill">
+          <span>Begin Departure</span>
+          <svg width="15" height="15" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+            <path d="M2 8H13.5M13.5 8L9 3.5M13.5 8L9 12.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="square"/>
+          </svg>
+        </button>
+      </div>
+    </div>
+  </section>
+
+  <!-- =====================================================================
+       EXPERIENCE 02 — THE MAIN INTERACTIVE CAMPERVAN JOURNEY
+  ====================================================================== -->
+  <div id="main-experience">
+
+    <!-- Fixed Full-Screen 3D Campervan & Road Canvas -->
+    <div id="journey-canvas-wrap" aria-hidden="true">
+      <canvas id="journey-canvas"></canvas>
+    </div>
+
+    <!-- Graceful Non-WebGL Fallback -->
+    <div id="webgl-fallback" aria-hidden="true">
+      <svg viewBox="0 0 1440 900" preserveAspectRatio="none">
+        <path d="M 720,0 C 420,220 1020,420 720,640 C 520,780 760,860 720,900" fill="none" stroke="#89937C" stroke-width="28" stroke-linecap="round"/>
+        <path d="M 720,0 C 420,220 1020,420 720,640 C 520,780 760,860 720,900" fill="none" stroke="#2B2427" stroke-width="20" stroke-linecap="round"/>
+        <path d="M 720,0 C 420,220 1020,420 720,640 C 520,780 760,860 720,900" fill="none" stroke="#EAE0D9" stroke-width="2" stroke-dasharray="14 14"/>
+      </svg>
+    </div>
+
+    <!-- Minimal Editorial Header -->
+    <header id="main-nav">
+      <div class="nav-inner">
+        <a href="#top" target="_self" class="brand-link" aria-label="Caravan home">
+          <img class="brand-icon" src="/caravan-mark.png" alt="" width="42" height="42" />
+          <span class="brand-wordmark">CARAVAN</span>
+        </a>
+        <button class="home-menu-toggle" id="home-menu-toggle" type="button" aria-label="Open navigation" aria-expanded="false" aria-controls="home-primary-nav"><span></span><span></span></button>
+        <nav class="home-primary-nav" id="home-primary-nav" aria-label="Primary navigation">
+          <a href="/explore">Explore</a>
+          <a href="/local">Local finds</a>
+          <a href="/stay">Lodging &amp; Fooding</a>
+          <a href="/ask">Ask Caravan</a>
+          <a href="/tools">Travel tools</a>
+          <a href="/trips">My trips</a>
+          <a href="/play">Play</a>
+        </nav>
+        <div class="nav-actions">
+          <span id="nav-stop-indicator">01 / THE BIG PICTURE</span>
+          <button id="replay-intro-btn" type="button" class="nav-btn-ghost"><span>↺ Replay Flight</span></button>
+          <a href="/plan" class="nav-btn-plan"><span>Plan Trip</span></a>
+        </div>
+      </div>
+    </header>
+
+    <!-- Fixed Vertical Waypoint Rail (Populated Dynamically from Config) -->
+    <aside id="route-rail" aria-label="Journey Waypoints Navigation"></aside>
+
+    <!-- Scrollable Editorial Journey Track -->
+    <main id="top">
+
+      <!-- Opening Editorial Hero -->
+      <section class="journey-hero">
+        <div>
+          <div class="hero-eyebrow hero-fade">
+            <span class="hero-eyebrow-accent">THE OVERLAND EDITION</span>
+            <span class="hero-eyebrow-rule"></span>
+            <span class="hero-eyebrow-sub">CURATED JOURNEYS</span>
+          </div>
+
+          <h2 class="hero-title">
+            <span class="line-mask"><span class="line-inner hero-reveal">Make room</span></span>
+            <span class="line-mask"><span class="line-inner hero-reveal"><em>for somewhere new.</em></span></span>
+          </h2>
+
+          <p class="hero-lead hero-fade">
+            Scroll to guide your campervan along the route—discovering bespoke corridors, architectural stays, and effortless trip planning along the way.
+          </p>
+        </div>
+
+        <div class="hero-footer-bar hero-fade">
+          <div class="scroll-cue">
+            <span class="pulse-dot"></span>
+            <span>Scroll to begin the drive</span>
+          </div>
+          <span id="hero-waypoint-count" style="color: var(--taupe-grey);">06 WAYPOINTS ALONG THE ROUTE</span>
+        </div>
+      </section>
+
+      <!-- Scroll-Driven Service Checkpoints Container (Populated from CARAVAN_SERVICES_CONFIG) -->
+      <div id="journey-scroll-track"></div>
+
+      <!-- =================================================================
+           FINAL SECTION (EXACT COPY & SINGLE PRIMARY CTA)
+      ================================================================== -->
+      <section id="final-destination" aria-label="Plan Your Trip With Caravan">
+        <div class="final-card">
+          <div class="final-eyebrow">
+            <span class="brand-dot"></span>
+            <span>YOUR NEXT JOURNEY STARTS HERE</span>
+          </div>
+
+          <h2 class="final-headline">
+            SOMEWHERE IN MIND?<br />LET’S GET YOU THERE.
+          </h2>
+
+          <p class="final-copy">
+            Your next journey doesn't need to begin with hours of research. Let Caravan figure out the details.
+          </p>
+
+          <a href="/plan" class="final-primary-cta">
+            <span>PLAN YOUR TRIP WITH CARAVAN</span>
+            <span class="cta-arrow" aria-hidden="true">→</span>
+          </a>
+        </div>
+      </section>
+
+    </main>
+  </div>
+
+  <script>
+    if (window.parent !== window) {
+      document.addEventListener('click', (event) => {
+        if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+
+        const link = event.target.closest('a[href^="/"]');
+        if (!link || link.hasAttribute('download') || (link.target && link.target !== '_top')) return;
+
+        const url = new URL(link.href);
+        if (url.origin !== window.location.origin) return;
+
+        // The parent cancels this event when its client-side router takes over.
+        const navigation = new CustomEvent('caravan:home-navigate', {
+          cancelable: true,
+          detail: url.pathname + url.search + url.hash
+        });
+        if (!window.parent.dispatchEvent(navigation)) event.preventDefault();
+      });
+    }
+  </script>
+
+  <!-- =====================================================================
+       THREE.JS + GSAP CHOREOGRAPHY ENGINE
+  ====================================================================== -->
+  <script>
+    document.addEventListener("DOMContentLoaded", () => {
+    (function () {
+      'use strict';
+
+      const SERVICES = Array.isArray(window.CARAVAN_SERVICES_CONFIG)
+        ? window.CARAVAN_SERVICES_CONFIG
+        : [];
+
+      const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      gsap.registerPlugin(ScrollTrigger);
+
+      // Coolors Palette + Supporting Tonal Values
+      const PALETTE = {
+        almondSilk: 0xD3BDB0,
+        khakiBeige: 0xC1AE9F,
+        dustyOlive: 0x89937C,
+        taupeGrey: 0x715B64,
+        blackberryCream: 0x69385C,
+        silkLight: 0xEAE0D9,
+        deepEspresso: 0x261B21,
+        asphaltCharcoal: 0x2B2427,
+      };
+
+      // Check WebGL Support
+      function hasWebGL() {
+        try {
+          const testCanvas = document.createElement('canvas');
+          return !!(
+            window.WebGLRenderingContext &&
+            (testCanvas.getContext('webgl') || testCanvas.getContext('experimental-webgl'))
+          );
+        } catch (e) {
+          return false;
+        }
+      }
+
+      const webglAvailable = hasWebGL();
+
+      /* =====================================================================
+         1. RENDER SERVICE CARDS & ROUTE RAIL FROM CONFIGURATION ARRAY
+      ===================================================================== */
+      function renderServiceCardsAndRail() {
+        const trackContainer = document.getElementById('journey-scroll-track');
+        const railContainer = document.getElementById('route-rail');
+        const heroCountEl = document.getElementById('hero-waypoint-count');
+
+        if (!trackContainer) return;
+
+        trackContainer.innerHTML = '';
+        if (railContainer) railContainer.innerHTML = '';
+
+        if (heroCountEl) {
+          const countStr = String(SERVICES.length).padStart(2, '0');
+          heroCountEl.textContent = `${countStr} WAYPOINTS ALONG THE ROUTE`;
+        }
+
+        SERVICES.forEach((service, index) => {
+          const isRight = index % 2 === 0;
+          const alignClass = isRight ? 'align-right' : 'align-left';
+          const numDisplay = service.number || String(index + 1).padStart(2, '0');
+
+          const section = document.createElement('section');
+          section.id = `checkpoint-${index + 1}`;
+          section.className = `service-checkpoint ${alignClass}`;
+          section.setAttribute('data-stop', String(index));
+
+          section.innerHTML = `
+            <article class="service-card ${index === 0 ? 'is-active' : ''}" data-card-index="${index}">
+              <div class="card-meta-row">
+                <span class="card-number-pill">${numDisplay}</span>
+                <span class="card-category">${escapeHtml(service.category)}</span>
+              </div>
+              <div class="card-divider"></div>
+              <h3 class="card-heading">${escapeHtml(service.heading)}</h3>
+              <p class="card-description">${escapeHtml(service.description)}</p>
+              <a href="${escapeAttribute(service.href || '/plan')}" class="card-cta">
+                <span>${escapeHtml(service.ctaLabel || 'Open service')}</span>
+                <svg width="15" height="15" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                  <path d="M2 8H13.5M13.5 8L9 3.5M13.5 8L9 12.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="square"/>
+                </svg>
+              </a>
+            </article>
+          `;
+
+          trackContainer.appendChild(section);
+
+          if (railContainer) {
+            const railBtn = document.createElement('button');
+            railBtn.type = 'button';
+            railBtn.className = `rail-item ${index === 0 ? 'is-active' : ''}`;
+            railBtn.setAttribute('data-target', `checkpoint-${index + 1}`);
+            railBtn.setAttribute('aria-label', `Jump to Service ${numDisplay}: ${service.heading}`);
+            railBtn.innerHTML = `
+              <span class="rail-label">${numDisplay}</span>
+              <span class="rail-dot"></span>
+            `;
+            railContainer.appendChild(railBtn);
+          }
+        });
+      }
+
+      function escapeHtml(str) {
+        return String(str || '')
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;');
+      }
+
+      function escapeAttribute(str) {
+        return String(str || '').replace(/"/g, '&quot;');
+      }
+
+      /* =====================================================================
+         2. EXPERIENCE 01 — 3D AEROPLANE INTRODUCTION (~2.7s DEPARTURE)
+      ===================================================================== */
+      const IntroEngine = (() => {
+        const overlay = document.getElementById('intro-overlay');
+        const canvas = document.getElementById('intro-canvas');
+        const triggerBtn = document.getElementById('depart-trigger');
+        const pillBtn = document.getElementById('depart-pill-btn');
+        const skipBtn = document.getElementById('skip-intro-btn');
+        const targetBox = document.getElementById('plane-target-box');
+        const caravanTitle = document.getElementById('intro-caravan-title');
+        const taglineWrap = document.getElementById('intro-tagline-wrap');
+        const introStamp = document.getElementById('intro-stamp');
+        const aeroWipe = document.getElementById('aero-wipe');
+
+        let renderer, scene, camera, airplaneGroup, leftTurbine, rightTurbine, shadowDisc;
+        let isHovered = false;
+        let isDeparting = false;
+        let isActive = true;
+        let animFrameId = null;
+        const clock = new THREE.Clock();
+        const anchorWorldPos = new THREE.Vector3(-2.1, 0.2, 0);
+
+        function init() {
+          if (!webglAvailable) {
+            canvas.style.display = 'none';
+            bindEvents();
+            return;
+          }
+
+          renderer = new THREE.WebGLRenderer({
+            canvas,
+            antialias: true,
+            alpha: true,
+            powerPreference: 'high-performance',
+          });
+          renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+          renderer.setSize(window.innerWidth, window.innerHeight);
+          renderer.toneMapping = THREE.ACESFilmicToneMapping;
+          renderer.toneMappingExposure = 1.06;
+
+          scene = new THREE.Scene();
+
+          camera = new THREE.PerspectiveCamera(
+            36,
+            window.innerWidth / window.innerHeight,
+            0.05,
+            100
+          );
+          camera.position.set(0, 0.3, 9.4);
+          camera.lookAt(0, 0, 0);
+
+          const hemiLight = new THREE.HemisphereLight(PALETTE.silkLight, PALETTE.khakiBeige, 1.0);
+          scene.add(hemiLight);
+
+          const keyLight = new THREE.DirectionalLight(0xFFF6EE, 1.35);
+          keyLight.position.set(5, 8, 7);
+          scene.add(keyLight);
+
+          const rimLight = new THREE.DirectionalLight(PALETTE.dustyOlive, 0.72);
+          rimLight.position.set(-6, 3, -5);
+          scene.add(rimLight);
+
+          const warmUnderLight = new THREE.DirectionalLight(PALETTE.almondSilk, 0.5);
+          warmUnderLight.position.set(0, -5, 4);
+          scene.add(warmUnderLight);
+
+          airplaneGroup = buildStylizedAircraft();
+          scene.add(airplaneGroup);
+
+          const shadowGeo = new THREE.CircleGeometry(1.15, 32);
+          const shadowMat = new THREE.MeshBasicMaterial({
+            color: PALETTE.deepEspresso,
+            transparent: true,
+            opacity: 0.09,
+            depthWrite: false,
+          });
+          shadowDisc = new THREE.Mesh(shadowGeo, shadowMat);
+          shadowDisc.rotation.x = -Math.PI / 2;
+          shadowDisc.scale.set(1.25, 0.65, 1);
+          scene.add(shadowDisc);
+
+          syncPlaneToTargetBox();
+          bindEvents();
+          animate();
+        }
+
+        function buildStylizedAircraft() {
+          const root = new THREE.Group();
+
+          const fuselageMat = new THREE.MeshStandardMaterial({
+            color: PALETTE.silkLight,
+            roughness: 0.24,
+            metalness: 0.12,
+          });
+          const blackberryMat = new THREE.MeshStandardMaterial({
+            color: PALETTE.blackberryCream,
+            roughness: 0.32,
+            metalness: 0.16,
+          });
+          const oliveTrimMat = new THREE.MeshStandardMaterial({
+            color: PALETTE.dustyOlive,
+            roughness: 0.32,
+            metalness: 0.45,
+          });
+          const cockpitMat = new THREE.MeshStandardMaterial({
+            color: PALETTE.deepEspresso,
+            roughness: 0.12,
+            metalness: 0.85,
+          });
+          const taupeMetalMat = new THREE.MeshStandardMaterial({
+            color: PALETTE.taupeGrey,
+            roughness: 0.38,
+            metalness: 0.55,
+          });
+
+          const profile = [
+            new THREE.Vector2(0.001, 1.52),
+            new THREE.Vector2(0.065, 1.44),
+            new THREE.Vector2(0.145, 1.24),
+            new THREE.Vector2(0.205, 0.92),
+            new THREE.Vector2(0.225, 0.48),
+            new THREE.Vector2(0.228, -0.25),
+            new THREE.Vector2(0.195, -0.78),
+            new THREE.Vector2(0.125, -1.24),
+            new THREE.Vector2(0.045, -1.56),
+            new THREE.Vector2(0.001, -1.62),
+          ];
+          const fuselageGeo = new THREE.LatheGeometry(profile, 36);
+          fuselageGeo.rotateX(Math.PI / 2);
+          const fuselage = new THREE.Mesh(fuselageGeo, fuselageMat);
+          fuselage.scale.set(0.96, 1.04, 1.0);
+          root.add(fuselage);
+
+          const stripeGeo = new THREE.CylinderGeometry(0.229, 0.224, 1.65, 32, 1, true);
+          stripeGeo.rotateX(Math.PI / 2);
+          const stripe = new THREE.Mesh(stripeGeo, blackberryMat);
+          stripe.position.set(0, -0.01, -0.02);
+          stripe.scale.set(0.97, 0.15, 1.0);
+          root.add(stripe);
+
+          const noseRing = new THREE.Mesh(
+            new THREE.TorusGeometry(0.085, 0.012, 12, 28),
+            oliveTrimMat
+          );
+          noseRing.position.set(0, 0, 1.38);
+          root.add(noseRing);
+
+          const cockpitGeo = new THREE.SphereGeometry(0.205, 24, 16, 0, Math.PI * 2, 0, Math.PI * 0.45);
+          cockpitGeo.rotateX(Math.PI * 0.36);
+          const cockpit = new THREE.Mesh(cockpitGeo, cockpitMat);
+          cockpit.position.set(0, 0.075, 0.94);
+          cockpit.scale.set(0.84, 0.62, 1.15);
+          root.add(cockpit);
+
+          const winGeo = new THREE.BoxGeometry(0.015, 0.028, 0.042);
+          for (let i = 0; i < 7; i++) {
+            const zPos = 0.56 - i * 0.155;
+            const lWin = new THREE.Mesh(winGeo, cockpitMat);
+            lWin.position.set(0.214, 0.055, zPos);
+            root.add(lWin);
+
+            const rWin = new THREE.Mesh(winGeo, cockpitMat);
+            rWin.position.set(-0.214, 0.055, zPos);
+            root.add(rWin);
+          }
+
+          function createWing(side) {
+            const wingGroup = new THREE.Group();
+            const shape = new THREE.Shape();
+            shape.moveTo(0, 0.36);
+            shape.lineTo(side * 1.48, -0.34);
+            shape.lineTo(side * 1.48, -0.54);
+            shape.lineTo(0, -0.26);
+            shape.closePath();
+
+            const wingGeo = new THREE.ExtrudeGeometry(shape, {
+              steps: 1,
+              depth: 0.036,
+              bevelEnabled: true,
+              bevelThickness: 0.012,
+              bevelSize: 0.015,
+              bevelSegments: 3,
+            });
+            wingGeo.rotateX(Math.PI / 2);
+            const wingMesh = new THREE.Mesh(wingGeo, fuselageMat);
+            wingMesh.position.set(side * 0.14, -0.04, 0.12);
+            wingMesh.rotation.z = side * -0.055;
+            wingGroup.add(wingMesh);
+
+            const winglet = new THREE.Mesh(
+              new THREE.BoxGeometry(0.022, 0.24, 0.16),
+              blackberryMat
+            );
+            winglet.position.set(side * 1.61, 0.04, -0.33);
+            winglet.rotation.z = side * -0.26;
+            winglet.rotation.y = side * -0.15;
+            wingGroup.add(winglet);
+
+            return wingGroup;
+          }
+
+          root.add(createWing(1));
+          root.add(createWing(-1));
+
+          const tailShape = new THREE.Shape();
+          tailShape.moveTo(0, 0);
+          tailShape.lineTo(-0.56, 0);
+          tailShape.lineTo(-0.74, 0.62);
+          tailShape.lineTo(-0.52, 0.62);
+          tailShape.lineTo(-0.12, 0.12);
+          tailShape.closePath();
+
+          const tailGeo = new THREE.ExtrudeGeometry(tailShape, {
+            steps: 1,
+            depth: 0.024,
+            bevelEnabled: true,
+            bevelThickness: 0.008,
+            bevelSize: 0.008,
+            bevelSegments: 2,
+          });
+          tailGeo.rotateY(Math.PI / 2);
+          const verticalTail = new THREE.Mesh(tailGeo, blackberryMat);
+          verticalTail.position.set(-0.012, 0.12, -0.94);
+          root.add(verticalTail);
+
+          function createHStab(side) {
+            const hShape = new THREE.Shape();
+            hShape.moveTo(0, 0.14);
+            hShape.lineTo(side * 0.56, -0.14);
+            hShape.lineTo(side * 0.56, -0.24);
+            hShape.lineTo(0, -0.12);
+            hShape.closePath();
+
+            const hGeo = new THREE.ExtrudeGeometry(hShape, {
+              steps: 1,
+              depth: 0.018,
+              bevelEnabled: true,
+              bevelThickness: 0.006,
+              bevelSize: 0.006,
+              bevelSegments: 2,
+            });
+            hGeo.rotateX(Math.PI / 2);
+            const mesh = new THREE.Mesh(hGeo, fuselageMat);
+            mesh.position.set(side * 0.06, 0.06, -1.26);
+            return mesh;
+          }
+          root.add(createHStab(1));
+          root.add(createHStab(-1));
+
+          function createEngine(side) {
+            const engGroup = new THREE.Group();
+
+            const pylon = new THREE.Mesh(
+              new THREE.BoxGeometry(0.03, 0.14, 0.28),
+              fuselageMat
+            );
+            pylon.position.set(0, 0.08, 0.02);
+            engGroup.add(pylon);
+
+            const cowlGeo = new THREE.CylinderGeometry(0.095, 0.082, 0.44, 24, 1, true);
+            cowlGeo.rotateX(Math.PI / 2);
+            engGroup.add(new THREE.Mesh(cowlGeo, fuselageMat));
+
+            const lip = new THREE.Mesh(
+              new THREE.TorusGeometry(0.095, 0.011, 10, 24),
+              oliveTrimMat
+            );
+            lip.position.set(0, 0, 0.22);
+            engGroup.add(lip);
+
+            const coreGeo = new THREE.CylinderGeometry(0.088, 0.075, 0.42, 20);
+            coreGeo.rotateX(Math.PI / 2);
+            engGroup.add(new THREE.Mesh(coreGeo, taupeMetalMat));
+
+            const fanGroup = new THREE.Group();
+            fanGroup.position.set(0, 0, 0.17);
+            const spinnerGeo = new THREE.ConeGeometry(0.026, 0.07, 14);
+            spinnerGeo.rotateX(Math.PI / 2);
+            fanGroup.add(new THREE.Mesh(spinnerGeo, oliveTrimMat));
+
+            const bladeGeo = new THREE.BoxGeometry(0.012, 0.072, 0.004);
+            for (let b = 0; b < 8; b++) {
+              const blade = new THREE.Mesh(bladeGeo, oliveTrimMat);
+              const angle = (b / 8) * Math.PI * 2;
+              blade.position.set(Math.cos(angle) * 0.042, Math.sin(angle) * 0.042, 0);
+              blade.rotation.z = angle + Math.PI / 2;
+              blade.rotation.y = 0.42;
+              fanGroup.add(blade);
+            }
+            engGroup.add(fanGroup);
+
+            engGroup.position.set(side * 0.62, -0.15, 0.08);
+            return { engGroup, fanGroup };
+          }
+
+          const leftEng = createEngine(1);
+          const rightEng = createEngine(-1);
+          leftTurbine = leftEng.fanGroup;
+          rightTurbine = rightEng.fanGroup;
+          root.add(leftEng.engGroup);
+          root.add(rightEng.engGroup);
+
+          root.rotation.set(0.14, 0.62, -0.11);
+          root.scale.setScalar(0.84);
+          return root;
+        }
+
+        function syncPlaneToTargetBox() {
+          if (!targetBox || !camera || !airplaneGroup || isDeparting) return;
+          const rect = targetBox.getBoundingClientRect();
+          if (rect.width === 0 || rect.height === 0) return;
+
+          const centerX = rect.left + rect.width * 0.5;
+          const centerY = rect.top + rect.height * 0.5;
+
+          const ndcX = (centerX / window.innerWidth) * 2 - 1;
+          const ndcY = -(centerY / window.innerHeight) * 2 + 1;
+
+          const vec = new THREE.Vector3(ndcX, ndcY, 0.5);
+          vec.unproject(camera);
+          const dir = vec.sub(camera.position).normalize();
+          const distance = -camera.position.z / dir.z;
+          const pos = camera.position.clone().add(dir.multiplyScalar(distance));
+
+          anchorWorldPos.copy(pos);
+          airplaneGroup.position.copy(anchorWorldPos);
+
+          const responsiveScale = window.innerWidth < 768 ? 0.66 : 0.84;
+          airplaneGroup.scale.setScalar(responsiveScale);
+
+          if (shadowDisc) {
+            shadowDisc.position.set(anchorWorldPos.x, anchorWorldPos.y - 0.58, anchorWorldPos.z);
+          }
+        }
+
+        function triggerDeparture() {
+          if (isDeparting || !isActive) return;
+          isDeparting = true;
+
+          if (prefersReducedMotion || !webglAvailable || !airplaneGroup) {
+            gsap.to(overlay, {
+              opacity: 0,
+              duration: 0.45,
+              ease: 'power2.out',
+              onComplete: finishDeparture,
+            });
+            return;
+          }
+
+          const tl = gsap.timeline({
+            onComplete: finishDeparture,
+          });
+
+          tl.to(
+            airplaneGroup.rotation,
+            {
+              x: -0.05,
+              y: 0.0,
+              z: -0.26,
+              duration: 0.72,
+              ease: 'power2.out',
+            },
+            0
+          );
+
+          tl.to(
+            airplaneGroup.position,
+            {
+              x: anchorWorldPos.x * 0.45,
+              y: anchorWorldPos.y + 0.16,
+              z: 0.4,
+              duration: 0.75,
+              ease: 'power2.out',
+            },
+            0
+          );
+
+          tl.to(
+            shadowDisc.material,
+            {
+              opacity: 0,
+              duration: 0.45,
+              ease: 'power1.out',
+            },
+            0.1
+          );
+
+          tl.to(
+            [caravanTitle, taglineWrap, introStamp, skipBtn],
+            {
+              opacity: 0,
+              scale: 0.97,
+              duration: 0.65,
+              ease: 'power2.inOut',
+            },
+            0.35
+          );
+
+          tl.to(
+            airplaneGroup.position,
+            {
+              x: 0,
+              y: 0.28,
+              z: 9.85,
+              duration: 1.52,
+              ease: 'power3.in',
+            },
+            0.72
+          );
+
+          tl.to(
+            airplaneGroup.scale,
+            {
+              x: 3.5,
+              y: 3.5,
+              z: 3.5,
+              duration: 1.52,
+              ease: 'power3.in',
+            },
+            0.72
+          );
+
+          tl.to(
+            airplaneGroup.rotation,
+            {
+              z: 0.16,
+              x: -0.08,
+              duration: 1.45,
+              ease: 'power2.inOut',
+            },
+            0.75
+          );
+
+          tl.to(
+            aeroWipe,
+            {
+              opacity: 1,
+              scale: 1,
+              duration: 0.42,
+              ease: 'power2.in',
+            },
+            1.92
+          );
+
+          tl.to(
+            overlay,
+            {
+              opacity: 0,
+              duration: 0.48,
+              ease: 'power2.out',
+            },
+            2.22
+          );
+        }
+
+        function skipIntro() {
+          if (!isActive) return;
+          gsap.killTweensOf([
+            overlay,
+            aeroWipe,
+            caravanTitle,
+            taglineWrap,
+            introStamp,
+            skipBtn,
+            airplaneGroup ? airplaneGroup.position : null,
+            airplaneGroup ? airplaneGroup.rotation : null,
+            airplaneGroup ? airplaneGroup.scale : null,
+          ]);
+          isDeparting = true;
+          gsap.to(overlay, {
+            opacity: 0,
+            duration: 0.35,
+            ease: 'power2.out',
+            onComplete: finishDeparture,
+          });
+        }
+
+        function finishDeparture() {
+          isActive = false;
+          overlay.style.visibility = 'hidden';
+          overlay.style.pointerEvents = 'none';
+          document.body.classList.remove('intro-locked');
+          JourneyEngine.playHeroEntrance();
+        }
+
+        function replayIntro() {
+          window.scrollTo({ top: 0, behavior: 'instant' });
+          isDeparting = false;
+          isActive = true;
+
+          overlay.style.visibility = 'visible';
+          overlay.style.pointerEvents = 'auto';
+          overlay.style.opacity = '1';
+          aeroWipe.style.opacity = '0';
+          aeroWipe.style.transform = 'scale(0.96)';
+
+          gsap.set([caravanTitle, taglineWrap, introStamp, skipBtn], {
+            opacity: 1,
+            scale: 1,
+          });
+
+          if (airplaneGroup) {
+            const responsiveScale = window.innerWidth < 768 ? 0.66 : 0.84;
+            airplaneGroup.rotation.set(0.14, 0.62, -0.11);
+            airplaneGroup.scale.setScalar(responsiveScale);
+            if (shadowDisc) shadowDisc.material.opacity = 0.09;
+            syncPlaneToTargetBox();
+          }
+
+          document.body.classList.add('intro-locked');
+          if (!animFrameId && webglAvailable) {
+            animate();
+          }
+        }
+
+        function bindEvents() {
+          const hoverOn = () => { isHovered = true; };
+          const hoverOff = () => { isHovered = false; };
+
+          if (triggerBtn) {
+            triggerBtn.addEventListener('mouseenter', hoverOn);
+            triggerBtn.addEventListener('mouseleave', hoverOff);
+            triggerBtn.addEventListener('focus', hoverOn);
+            triggerBtn.addEventListener('blur', hoverOff);
+            triggerBtn.addEventListener('click', triggerDeparture);
+          }
+
+          if (pillBtn) {
+            pillBtn.addEventListener('mouseenter', hoverOn);
+            pillBtn.addEventListener('mouseleave', hoverOff);
+            pillBtn.addEventListener('click', triggerDeparture);
+          }
+
+          if (skipBtn) {
+            skipBtn.addEventListener('click', skipIntro);
+          }
+
+          window.addEventListener('resize', onResize);
+        }
+
+        function onResize() {
+          if (!renderer || !camera) return;
+          camera.aspect = window.innerWidth / window.innerHeight;
+          camera.updateProjectionMatrix();
+          renderer.setSize(window.innerWidth, window.innerHeight);
+          syncPlaneToTargetBox();
+        }
+
+        function animate() {
+          if (!isActive || !webglAvailable) {
+            animFrameId = null;
+            return;
+          }
+          animFrameId = requestAnimationFrame(animate);
+
+          const elapsed = clock.getElapsedTime();
+          const turbineSpeed = isDeparting ? 0.68 : isHovered ? 0.30 : 0.07;
+          if (leftTurbine && rightTurbine) {
+            leftTurbine.rotation.z += turbineSpeed;
+            rightTurbine.rotation.z -= turbineSpeed;
+          }
+
+          if (!isDeparting && airplaneGroup) {
+            const hoverLift = isHovered ? 0.08 : 0;
+            const idleBob = prefersReducedMotion ? 0 : Math.sin(elapsed * 2.0) * 0.026;
+            airplaneGroup.position.y = THREE.MathUtils.lerp(
+              airplaneGroup.position.y,
+              anchorWorldPos.y + hoverLift + idleBob,
+              0.1
+            );
+
+            const targetRoll = isHovered
+              ? -0.22
+              : -0.11 + (prefersReducedMotion ? 0 : Math.sin(elapsed * 1.4) * 0.022);
+            const targetPitch = isHovered ? 0.08 : 0.14;
+            const targetYaw = isHovered ? 0.48 : 0.62;
+
+            airplaneGroup.rotation.z = THREE.MathUtils.lerp(airplaneGroup.rotation.z, targetRoll, 0.1);
+            airplaneGroup.rotation.x = THREE.MathUtils.lerp(airplaneGroup.rotation.x, targetPitch, 0.1);
+            airplaneGroup.rotation.y = THREE.MathUtils.lerp(airplaneGroup.rotation.y, targetYaw, 0.1);
+          }
+
+          renderer.render(scene, camera);
+        }
+
+        return { init, replayIntro, syncPlaneToTargetBox };
+      })();
+
+      /* =====================================================================
+         3. EXPERIENCE 02 — ARCHITECTURAL 3D CAMPERVAN & S-CURVE JOURNEY
+      ===================================================================== */
+      const JourneyEngine = (() => {
+        const canvas = document.getElementById('journey-canvas');
+        const canvasWrap = document.getElementById('journey-canvas-wrap');
+        const fallbackWrap = document.getElementById('webgl-fallback');
+
+        let renderer, scene, camera;
+        let roadCurve, campervanGroup, vanChassis;
+        let vanWheels = [], frontWheelPivots = [];
+        let waypointMarkers = [];
+        let isMobile = window.innerWidth < 768;
+
+        const serviceCount = Math.max(SERVICES.length, 1);
+        const STOP_T = SERVICES.map((_, idx) => {
+          if (serviceCount === 1) return 0.5;
+          return 0.10 + (idx / (serviceCount - 1)) * 0.80;
+        });
+
+        const WHEEL_RADIUS = 0.255;
+        let roadArcLength = 84;
+        const journeyClock = new THREE.Clock();
+
+        // Decoupled Physics & Camera State for Frame-Rate Independent Smoothing
+        const state = {
+          targetVanT: 0.025,
+          currentVanT: 0.025,
+          velocityT: 0,
+          prevVelocityT: 0,
+          wheelAngle: 0,
+          steerAngle: 0,
+          bodyRoll: 0,
+          bodyPitch: 0,
+          suspensionBob: 0,
+          roadTime: 0,
+          camLookAt: new THREE.Vector3(0, 0.65, 4),
+          activeStop: 0,
+        };
+
+        function init() {
+          if (!webglAvailable) {
+            if (canvasWrap) canvasWrap.style.display = 'none';
+            if (fallbackWrap) fallbackWrap.style.display = 'block';
+            setupFallbackScrollObserver();
+            bindNavigationControls();
+            return;
+          }
+
+          renderer = new THREE.WebGLRenderer({
+            canvas,
+            antialias: true,
+            alpha: true,
+            powerPreference: 'high-performance',
+          });
+          renderer.setPixelRatio(Math.min(window.devicePixelRatio, isMobile ? 1.5 : 2));
+          renderer.setSize(window.innerWidth, window.innerHeight);
+          renderer.shadowMap.enabled = true;
+          renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+          renderer.toneMapping = THREE.ACESFilmicToneMapping;
+          renderer.toneMappingExposure = 1.04;
+
+          scene = new THREE.Scene();
+          scene.fog = new THREE.FogExp2(PALETTE.almondSilk, 0.014);
+
+          camera = new THREE.PerspectiveCamera(
+            35,
+            window.innerWidth / window.innerHeight,
+            0.1,
+            170
+          );
+          camera.position.set(0, 11.2, 22);
+          camera.lookAt(0, 0, 4);
+
+          setupLighting();
+          buildMinimalLandscape();
+          buildCurvedSCourseRoad();
+          buildSubtleWaypointBeacons();
+          campervanGroup = buildModernCampervan();
+          scene.add(campervanGroup);
+
+          // Initialize vehicle & camera immediately at starting position
+          snapVehicleAndCameraToT(0.025);
+
+          setupScrollChoreography();
+          bindNavigationControls();
+          window.addEventListener('resize', onResize);
+
+          animate();
+        }
+
+        function setupLighting() {
+          const hemi = new THREE.HemisphereLight(PALETTE.silkLight, PALETTE.khakiBeige, 0.92);
+          scene.add(hemi);
+
+          const sunLight = new THREE.DirectionalLight(0xFFF6EC, 1.15);
+          sunLight.position.set(16, 26, 18);
+          sunLight.castShadow = true;
+          const shadowRes = isMobile ? 1024 : 2048;
+          sunLight.shadow.mapSize.width = shadowRes;
+          sunLight.shadow.mapSize.height = shadowRes;
+          sunLight.shadow.camera.near = 2;
+          sunLight.shadow.camera.far = 105;
+          const d = 32;
+          sunLight.shadow.camera.left = -d;
+          sunLight.shadow.camera.right = d;
+          sunLight.shadow.camera.top = d;
+          sunLight.shadow.camera.bottom = -d;
+          sunLight.shadow.bias = -0.0005;
+          scene.add(sunLight);
+
+          const horizonFill = new THREE.DirectionalLight(PALETTE.dustyOlive, 0.45);
+          horizonFill.position.set(-18, 9, -28);
+          scene.add(horizonFill);
+        }
+
+        function buildMinimalLandscape() {
+          // Warm Almond Silk Ground Plane
+          const groundGeo = new THREE.PlaneGeometry(260, 260);
+          const groundMat = new THREE.MeshStandardMaterial({
+            color: PALETTE.almondSilk,
+            roughness: 0.94,
+            metalness: 0.01,
+          });
+          const ground = new THREE.Mesh(groundGeo, groundMat);
+          ground.rotation.x = -Math.PI / 2;
+          ground.position.y = -0.02;
+          ground.receiveShadow = true;
+          scene.add(ground);
+
+          // Topographical Khaki Beige & Dusty Olive Terrain Mounds & Cypresses
+          if (!isMobile) {
+            const ridgeMat = new THREE.MeshStandardMaterial({
+              color: PALETTE.khakiBeige,
+              roughness: 0.9,
+              metalness: 0.02,
+            });
+            const cypressMat = new THREE.MeshStandardMaterial({
+              color: PALETTE.dustyOlive,
+              roughness: 0.85,
+            });
+
+            const landmarks = [
+              { x: -11.5, z: -6, r: 4.5, h: 0.45 },
+              { x: 12.0, z: -18, r: 5.2, h: 0.55 },
+              { x: -12.5, z: -32, r: 4.8, h: 0.42 },
+              { x: 11.8, z: -46, r: 5.5, h: 0.58 },
+              { x: -10.5, z: -60, r: 4.6, h: 0.48 },
+            ];
+
+            landmarks.forEach((lm) => {
+              const mound = new THREE.Mesh(
+                new THREE.CylinderGeometry(lm.r * 0.55, lm.r, lm.h, 24),
+                ridgeMat
+              );
+              mound.position.set(lm.x, lm.h * 0.45, lm.z);
+              mound.receiveShadow = true;
+              scene.add(mound);
+
+              const tree = new THREE.Mesh(
+                new THREE.ConeGeometry(0.32, 2.2, 12),
+                cypressMat
+              );
+              tree.position.set(lm.x + (lm.x > 0 ? -1.4 : 1.4), 1.1, lm.z + 0.6);
+              tree.castShadow = true;
+              scene.add(tree);
+            });
+          }
+        }
+
+        function buildCurvedSCourseRoad() {
+          const amp = isMobile ? 1.15 : 2.65;
+          const points = [new THREE.Vector3(0, 0.04, 14)];
+
+          const zStart = 5;
+          const zEnd = -66;
+          STOP_T.forEach((t, idx) => {
+            const zPos = THREE.MathUtils.lerp(zStart, zEnd, (t - 0.10) / 0.80);
+            const xOffset = idx % 2 === 0 ? -amp : amp;
+            points.push(new THREE.Vector3(xOffset, 0.04, zPos));
+          });
+
+          points.push(new THREE.Vector3(0, 0.04, -76));
+
+          roadCurve = new THREE.CatmullRomCurve3(points, false, 'catmullrom', 0.5);
+          roadArcLength = roadCurve.getLength();
+
+          const segments = 320;
+          const roadHalfWidth = isMobile ? 1.05 : 1.38;
+          const curbWidth = 0.14;
+
+          const roadPositions = [];
+          const roadNormals = [];
+          const roadIndices = [];
+
+          const curbPositions = [];
+          const curbNormals = [];
+          const curbIndices = [];
+
+          const up = new THREE.Vector3(0, 1, 0);
+
+          for (let i = 0; i <= segments; i++) {
+            const t = i / segments;
+            const pt = roadCurve.getPointAt(t);
+            const tangent = roadCurve.getTangentAt(t).normalize();
+            const right = new THREE.Vector3().crossVectors(tangent, up).normalize();
+
+            const leftEdge = pt.clone().addScaledVector(right, -roadHalfWidth);
+            const rightEdge = pt.clone().addScaledVector(right, roadHalfWidth);
+
+            roadPositions.push(leftEdge.x, pt.y, leftEdge.z);
+            roadPositions.push(rightEdge.x, pt.y, rightEdge.z);
+            roadNormals.push(0, 1, 0, 0, 1, 0);
+
+            if (i < segments) {
+              const row = i * 2;
+              roadIndices.push(row, row + 1, row + 2);
+              roadIndices.push(row + 1, row + 3, row + 2);
+            }
+
+            const lOut = pt.clone().addScaledVector(right, -(roadHalfWidth + curbWidth));
+            const lIn = pt.clone().addScaledVector(right, -roadHalfWidth);
+            const rIn = pt.clone().addScaledVector(right, roadHalfWidth);
+            const rOut = pt.clone().addScaledVector(right, roadHalfWidth + curbWidth);
+            const curbY = pt.y + 0.038;
+
+            curbPositions.push(
+              lOut.x, curbY, lOut.z,
+              lIn.x, curbY, lIn.z,
+              rIn.x, curbY, rIn.z,
+              rOut.x, curbY, rOut.z
+            );
+            curbNormals.push(0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0);
+
+            if (i < segments) {
+              const cRow = i * 4;
+              curbIndices.push(cRow, cRow + 1, cRow + 4);
+              curbIndices.push(cRow + 1, cRow + 5, cRow + 4);
+              curbIndices.push(cRow + 2, cRow + 3, cRow + 6);
+              curbIndices.push(cRow + 3, cRow + 7, cRow + 6);
+            }
+          }
+
+          // Deep Charcoal-Plum Asphalt Surface
+          const roadGeo = new THREE.BufferGeometry();
+          roadGeo.setAttribute('position', new THREE.Float32BufferAttribute(roadPositions, 3));
+          roadGeo.setAttribute('normal', new THREE.Float32BufferAttribute(roadNormals, 3));
+          roadGeo.setIndex(roadIndices);
+
+          const roadMat = new THREE.MeshStandardMaterial({
+            color: PALETTE.asphaltCharcoal,
+            roughness: 0.82,
+            metalness: 0.06,
+          });
+          const roadMesh = new THREE.Mesh(roadGeo, roadMat);
+          roadMesh.receiveShadow = true;
+          scene.add(roadMesh);
+
+          // Dusty Olive Edge Curbs
+          const curbGeo = new THREE.BufferGeometry();
+          curbGeo.setAttribute('position', new THREE.Float32BufferAttribute(curbPositions, 3));
+          curbGeo.setAttribute('normal', new THREE.Float32BufferAttribute(curbNormals, 3));
+          curbGeo.setIndex(curbIndices);
+
+          const curbMat = new THREE.MeshStandardMaterial({
+            color: PALETTE.dustyOlive,
+            roughness: 0.56,
+            metalness: 0.18,
+          });
+          const curbMesh = new THREE.Mesh(curbGeo, curbMat);
+          curbMesh.receiveShadow = true;
+          scene.add(curbMesh);
+
+          // Subtle Dashed Center-Line Markings
+          const dashCount = 78;
+          const dashGeo = new THREE.BoxGeometry(0.09, 0.014, 0.52);
+          const dashMat = new THREE.MeshStandardMaterial({
+            color: PALETTE.silkLight,
+            roughness: 0.55,
+            transparent: true,
+            opacity: 0.85,
+          });
+
+          const instancedDashes = new THREE.InstancedMesh(dashGeo, dashMat, dashCount);
+          const dummy = new THREE.Object3D();
+
+          for (let d = 0; d < dashCount; d++) {
+            const t = (d + 0.5) / dashCount;
+            const pt = roadCurve.getPointAt(t);
+            const tangent = roadCurve.getTangentAt(t).normalize();
+
+            dummy.position.set(pt.x, pt.y + 0.01, pt.z);
+            dummy.lookAt(pt.x + tangent.x, pt.y + 0.01, pt.z + tangent.z);
+            dummy.updateMatrix();
+            instancedDashes.setMatrixAt(d, dummy.matrix);
+          }
+          instancedDashes.instanceMatrix.needsUpdate = true;
+          scene.add(instancedDashes);
+        }
+
+        function buildSubtleWaypointBeacons() {
+          const up = new THREE.Vector3(0, 1, 0);
+          const roadHalfWidth = isMobile ? 1.05 : 1.38;
+          const shoulderOffset = roadHalfWidth + 0.65;
+
+          const postMat = new THREE.MeshStandardMaterial({
+            color: PALETTE.taupeGrey,
+            roughness: 0.4,
+            metalness: 0.35,
+          });
+
+          STOP_T.forEach((t, idx) => {
+            const pt = roadCurve.getPointAt(t);
+            const tangent = roadCurve.getTangentAt(t).normalize();
+            const right = new THREE.Vector3().crossVectors(tangent, up).normalize();
+
+            const side = idx % 2 === 0 ? -1 : 1;
+            const pos = pt.clone().addScaledVector(right, side * shoulderOffset);
+
+            const markerGroup = new THREE.Group();
+            markerGroup.position.set(pos.x, 0, pos.z);
+
+            const post = new THREE.Mesh(
+              new THREE.CylinderGeometry(0.025, 0.032, 0.78, 12),
+              postMat
+            );
+            post.position.y = 0.39;
+            post.castShadow = true;
+            markerGroup.add(post);
+
+            const orbMat = new THREE.MeshStandardMaterial({
+              color: idx === 0 ? PALETTE.blackberryCream : PALETTE.dustyOlive,
+              emissive: idx === 0 ? PALETTE.blackberryCream : 0x000000,
+              emissiveIntensity: idx === 0 ? 0.65 : 0,
+              roughness: 0.3,
+            });
+            const orb = new THREE.Mesh(new THREE.SphereGeometry(0.065, 16, 16), orbMat);
+            orb.position.y = 0.84;
+            markerGroup.add(orb);
+
+            waypointMarkers.push({ orbMat });
+            scene.add(markerGroup);
+          });
+        }
+
+        /* -------------------------------------------------------------------
+           CRAFTED MULTI-PART 3D MODERN RECREATIONAL CAMPERVAN
+           Separated into `van` root (wheels + chassis) and `vanChassis` sub-group
+           for authentic spring-damped body roll, braking/acceleration pitch,
+           and road-surface suspension heave.
+        -------------------------------------------------------------------- */
+        function buildModernCampervan() {
+          const van = new THREE.Group();
+          vanChassis = new THREE.Group();
+          van.add(vanChassis);
+
+          const silkPaintMat = new THREE.MeshStandardMaterial({
+            color: PALETTE.silkLight,
+            roughness: 0.24,
+            metalness: 0.12,
+          });
+
+          const oliveAccentMat = new THREE.MeshStandardMaterial({
+            color: PALETTE.dustyOlive,
+            roughness: 0.38,
+            metalness: 0.1,
+          });
+
+          const blackberryStripeMat = new THREE.MeshStandardMaterial({
+            color: PALETTE.blackberryCream,
+            roughness: 0.32,
+            metalness: 0.16,
+          });
+
+          const khakiTrimMat = new THREE.MeshStandardMaterial({
+            color: PALETTE.khakiBeige,
+            roughness: 0.32,
+            metalness: 0.45,
+          });
+
+          const taupeTrimMat = new THREE.MeshStandardMaterial({
+            color: PALETTE.taupeGrey,
+            roughness: 0.48,
+            metalness: 0.28,
+          });
+
+          const tintedGlassMat = new THREE.MeshStandardMaterial({
+            color: PALETTE.deepEspresso,
+            roughness: 0.1,
+            metalness: 0.88,
+          });
+
+          const headlightMat = new THREE.MeshStandardMaterial({
+            color: 0xFFF7E8,
+            emissive: 0xFFE5BD,
+            emissiveIntensity: 1.5,
+          });
+
+          const taillightMat = new THREE.MeshStandardMaterial({
+            color: PALETTE.blackberryCream,
+            emissive: PALETTE.blackberryCream,
+            emissiveIntensity: 1.25,
+          });
+
+          const solarCellMat = new THREE.MeshStandardMaterial({
+            color: 0x2F2329,
+            roughness: 0.22,
+            metalness: 0.72,
+          });
+
+          const bodyWidth = 1.16;
+          const halfW = bodyWidth / 2;
+
+          // 1. Sculpted Side Profile Extrusion
+          const sideProfile = new THREE.Shape();
+          sideProfile.moveTo(-1.62, 0.34);
+          sideProfile.lineTo(1.64, 0.34);
+          sideProfile.lineTo(1.66, 0.64);
+          sideProfile.quadraticCurveTo(1.62, 0.74, 1.44, 0.80);
+          sideProfile.lineTo(1.12, 0.86);
+          sideProfile.lineTo(0.76, 1.38);
+          sideProfile.quadraticCurveTo(0.62, 1.54, 0.36, 1.56);
+          sideProfile.lineTo(-1.50, 1.56);
+          sideProfile.quadraticCurveTo(-1.62, 1.56, -1.62, 1.44);
+          sideProfile.lineTo(-1.62, 0.34);
+
+          const extrudeDepth = bodyWidth - 0.10;
+          const mainShellGeo = new THREE.ExtrudeGeometry(sideProfile, {
+            steps: 1,
+            depth: extrudeDepth,
+            bevelEnabled: true,
+            bevelThickness: 0.05,
+            bevelSize: 0.045,
+            bevelSegments: 4,
+          });
+          mainShellGeo.rotateY(-Math.PI / 2);
+          mainShellGeo.translate(extrudeDepth / 2, 0, 0);
+
+          const mainShell = new THREE.Mesh(mainShellGeo, silkPaintMat);
+          mainShell.castShadow = true;
+          mainShell.receiveShadow = true;
+          vanChassis.add(mainShell);
+
+          // 2. Lower Dusty Olive Two-Tone Body Cladding & Blackberry Cream Pinstripe
+          const lowerBandGeo = new THREE.BoxGeometry(bodyWidth + 0.015, 0.24, 3.22);
+          const lowerBand = new THREE.Mesh(lowerBandGeo, oliveAccentMat);
+          lowerBand.position.set(0, 0.45, 0.01);
+          lowerBand.castShadow = true;
+          vanChassis.add(lowerBand);
+
+          const sideAccentGeo = new THREE.BoxGeometry(bodyWidth + 0.018, 0.16, 1.95);
+          const sideAccent = new THREE.Mesh(sideAccentGeo, oliveAccentMat);
+          sideAccent.position.set(0, 0.92, -0.58);
+          vanChassis.add(sideAccent);
+
+          const blackberryLine = new THREE.Mesh(
+            new THREE.BoxGeometry(bodyWidth + 0.024, 0.026, 3.18),
+            blackberryStripeMat
+          );
+          blackberryLine.position.set(0, 0.58, 0.01);
+          vanChassis.add(blackberryLine);
+
+          // 3. Taupe Grey Underbody Chassis & Bumpers
+          const chassisSkirt = new THREE.Mesh(
+            new THREE.BoxGeometry(bodyWidth - 0.04, 0.14, 3.28),
+            taupeTrimMat
+          );
+          chassisSkirt.position.set(0, 0.29, 0.01);
+          vanChassis.add(chassisSkirt);
+
+          const frontBumper = new THREE.Mesh(
+            new THREE.BoxGeometry(bodyWidth + 0.04, 0.16, 0.14),
+            taupeTrimMat
+          );
+          frontBumper.position.set(0, 0.36, 1.65);
+          frontBumper.castShadow = true;
+          vanChassis.add(frontBumper);
+
+          const rearBumper = new THREE.Mesh(
+            new THREE.BoxGeometry(bodyWidth + 0.04, 0.16, 0.12),
+            taupeTrimMat
+          );
+          rearBumper.position.set(0, 0.36, -1.62);
+          rearBumper.castShadow = true;
+          vanChassis.add(rearBumper);
+
+          // 4. Sloped Panoramic Front Windshield
+          const wsLength = Math.hypot(0.36, 0.52);
+          const wsAngle = Math.atan2(0.36, 0.52);
+          const windshield = new THREE.Mesh(
+            new THREE.BoxGeometry(bodyWidth - 0.14, wsLength * 0.92, 0.04),
+            tintedGlassMat
+          );
+          windshield.position.set(0, 1.12, 0.955);
+          windshield.rotation.x = -wsAngle;
+          vanChassis.add(windshield);
+
+          [-0.22, 0.18].forEach((wx) => {
+            const wiper = new THREE.Mesh(
+              new THREE.BoxGeometry(0.32, 0.014, 0.018),
+              taupeTrimMat
+            );
+            wiper.position.set(wx, 0.89, 1.13);
+            wiper.rotation.z = 0.12;
+            vanChassis.add(wiper);
+          });
+
+          // 5. Cab Side Windows
+          const cabWinGeo = new THREE.BoxGeometry(bodyWidth + 0.022, 0.42, 0.58);
+          const cabWin = new THREE.Mesh(cabWinGeo, tintedGlassMat);
+          cabWin.position.set(0, 1.08, 0.72);
+          vanChassis.add(cabWin);
+
+          // 6. Living-Quarters Panoramic Windows
+          const loungeWinGeo = new THREE.BoxGeometry(bodyWidth + 0.022, 0.40, 0.84);
+          const loungeWin = new THREE.Mesh(loungeWinGeo, tintedGlassMat);
+          loungeWin.position.set(0, 1.14, -0.18);
+          vanChassis.add(loungeWin);
+
+          const bedroomWinGeo = new THREE.BoxGeometry(bodyWidth + 0.022, 0.34, 0.62);
+          const bedroomWin = new THREE.Mesh(bedroomWinGeo, tintedGlassMat);
+          bedroomWin.position.set(0, 1.16, -1.12);
+          vanChassis.add(bedroomWin);
+
+          const rearWin = new THREE.Mesh(
+            new THREE.BoxGeometry(bodyWidth - 0.24, 0.36, 0.04),
+            tintedGlassMat
+          );
+          rearWin.position.set(0, 1.22, -1.655);
+          vanChassis.add(rearWin);
+
+          // Rear Spare Wheel Cover
+          const spareGroup = new THREE.Group();
+          spareGroup.position.set(-0.24, 0.72, -1.69);
+          const spareTire = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.22, 0.22, 0.11, 20),
+            taupeTrimMat
+          );
+          spareTire.rotation.x = Math.PI / 2;
+          spareGroup.add(spareTire);
+
+          const spareCover = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.18, 0.18, 0.12, 20),
+            oliveAccentMat
+          );
+          spareCover.rotation.x = Math.PI / 2;
+          spareGroup.add(spareCover);
+          vanChassis.add(spareGroup);
+
+          // 7. Front Grille, Headlights & Taillights
+          const grilleFrame = new THREE.Mesh(
+            new THREE.BoxGeometry(0.66, 0.20, 0.05),
+            taupeTrimMat
+          );
+          grilleFrame.position.set(0, 0.56, 1.665);
+          vanChassis.add(grilleFrame);
+
+          [-0.04, 0.04].forEach((gy) => {
+            const slat = new THREE.Mesh(
+              new THREE.BoxGeometry(0.58, 0.018, 0.06),
+              khakiTrimMat
+            );
+            slat.position.set(0, 0.56 + gy, 1.672);
+            vanChassis.add(slat);
+          });
+
+          [-0.44, 0.44].forEach((lx) => {
+            const hl = new THREE.Mesh(
+              new THREE.BoxGeometry(0.19, 0.075, 0.055),
+              headlightMat
+            );
+            hl.position.set(lx, 0.59, 1.662);
+            vanChassis.add(hl);
+
+            const tl = new THREE.Mesh(
+              new THREE.BoxGeometry(0.11, 0.24, 0.045),
+              taillightMat
+            );
+            tl.position.set(lx * 1.08, 0.66, -1.655);
+            vanChassis.add(tl);
+          });
+
+          // 8. Side Mirrors
+          [-1, 1].forEach((side) => {
+            const mirrorArm = new THREE.Mesh(
+              new THREE.BoxGeometry(0.15, 0.024, 0.028),
+              taupeTrimMat
+            );
+            mirrorArm.position.set(side * (halfW + 0.06), 1.02, 0.94);
+            vanChassis.add(mirrorArm);
+
+            const mirrorHousing = new THREE.Mesh(
+              new THREE.BoxGeometry(0.055, 0.16, 0.085),
+              silkPaintMat
+            );
+            mirrorHousing.position.set(side * (halfW + 0.13), 1.04, 0.93);
+            mirrorHousing.castShadow = true;
+            vanChassis.add(mirrorHousing);
+          });
+
+          // 9. Roof Expedition Details
+          const awningCassette = new THREE.Mesh(
+            new THREE.BoxGeometry(0.085, 0.095, 2.05),
+            blackberryStripeMat
+          );
+          awningCassette.position.set(halfW + 0.015, 1.54, -0.45);
+          awningCassette.castShadow = true;
+          vanChassis.add(awningCassette);
+
+          [-0.44, 0.44].forEach((rx) => {
+            const rail = new THREE.Mesh(
+              new THREE.BoxGeometry(0.03, 0.045, 1.85),
+              khakiTrimMat
+            );
+            rail.position.set(rx, 1.62, -0.52);
+            vanChassis.add(rail);
+          });
+
+          [-0.22, -0.82].forEach((sz) => {
+            const solarFrame = new THREE.Mesh(
+              new THREE.BoxGeometry(0.72, 0.03, 0.48),
+              taupeTrimMat
+            );
+            solarFrame.position.set(0, 1.615, sz);
+            vanChassis.add(solarFrame);
+
+            const solarGlass = new THREE.Mesh(
+              new THREE.BoxGeometry(0.66, 0.034, 0.42),
+              solarCellMat
+            );
+            solarGlass.position.set(0, 1.618, sz);
+            vanChassis.add(solarGlass);
+          });
+
+          const skylight = new THREE.Mesh(
+            new THREE.BoxGeometry(0.56, 0.055, 0.44),
+            tintedGlassMat
+          );
+          skylight.position.set(0, 1.62, 0.34);
+          vanChassis.add(skylight);
+
+          const acPod = new THREE.Mesh(
+            new THREE.BoxGeometry(0.54, 0.085, 0.46),
+            silkPaintMat
+          );
+          acPod.position.set(0, 1.64, -1.32);
+          acPod.castShadow = true;
+          vanChassis.add(acPod);
+
+          // 10. Flared Wheel Arches (on sprung chassis) & Detailed Wheels (unsprung ground contact)
+          const archGeo = new THREE.TorusGeometry(WHEEL_RADIUS + 0.045, 0.038, 10, 22, Math.PI);
+          const tireGeo = new THREE.CylinderGeometry(WHEEL_RADIUS, WHEEL_RADIUS, 0.18, 26);
+          tireGeo.rotateZ(Math.PI / 2);
+
+          const alloyRimGeo = new THREE.CylinderGeometry(WHEEL_RADIUS * 0.64, WHEEL_RADIUS * 0.64, 0.19, 20);
+          alloyRimGeo.rotateZ(Math.PI / 2);
+
+          const hubCapGeo = new THREE.CylinderGeometry(WHEEL_RADIUS * 0.24, WHEEL_RADIUS * 0.24, 0.205, 14);
+          hubCapGeo.rotateZ(Math.PI / 2);
+
+          const spokeGeo = new THREE.BoxGeometry(0.195, WHEEL_RADIUS * 1.15, 0.028);
+
+          const wheelSpecs = [
+            { x: -halfW + 0.01, z: 1.02, isFront: true, side: -1 },
+            { x: halfW - 0.01, z: 1.02, isFront: true, side: 1 },
+            { x: -halfW + 0.01, z: -0.96, isFront: false, side: -1 },
+            { x: halfW - 0.01, z: -0.96, isFront: false, side: 1 },
+          ];
+
+          vanWheels = [];
+          frontWheelPivots = [];
+
+          wheelSpecs.forEach((ws) => {
+            const arch = new THREE.Mesh(archGeo, taupeTrimMat);
+            arch.rotation.y = Math.PI / 2;
+            arch.position.set(ws.x + ws.side * 0.03, WHEEL_RADIUS + 0.02, ws.z);
+            vanChassis.add(arch);
+
+            const steerPivot = new THREE.Group();
+            steerPivot.position.set(ws.x, WHEEL_RADIUS, ws.z);
+
+            const wheelAssembly = new THREE.Group();
+
+            const tire = new THREE.Mesh(tireGeo, taupeTrimMat);
+            tire.castShadow = true;
+            wheelAssembly.add(tire);
+
+            const rim = new THREE.Mesh(alloyRimGeo, khakiTrimMat);
+            wheelAssembly.add(rim);
+
+            for (let sp = 0; sp < 3; sp++) {
+              const spoke = new THREE.Mesh(spokeGeo, taupeTrimMat);
+              spoke.rotation.x = (sp / 3) * Math.PI;
+              wheelAssembly.add(spoke);
+            }
+
+            const centerHub = new THREE.Mesh(hubCapGeo, blackberryStripeMat);
+            wheelAssembly.add(centerHub);
+
+            steerPivot.add(wheelAssembly);
+            van.add(steerPivot);
+
+            vanWheels.push(wheelAssembly);
+            if (ws.isFront) {
+              frontWheelPivots.push(steerPivot);
+            }
+          });
+
+          const vanScale = isMobile ? 0.76 : 0.96;
+          van.scale.setScalar(vanScale);
+          return van;
+        }
+
+        function mapScrollToSplineT(scrollProgress) {
+          const p = THREE.MathUtils.clamp(scrollProgress, 0, 1);
+          const keys = [[0.0, 0.025]];
+
+          const n = STOP_T.length;
+          for (let i = 0; i < n; i++) {
+            const centerP = (i + 0.5) / n;
+            const arriveP = Math.max(0.02, centerP - 0.032);
+            const departP = Math.min(0.98, centerP + 0.032);
+            keys.push([arriveP, STOP_T[i]]);
+            keys.push([departP, STOP_T[i]]);
+          }
+          keys.push([1.0, 0.96]);
+
+          for (let i = 0; i < keys.length - 1; i++) {
+            const [s0, t0] = keys[i];
+            const [s1, t1] = keys[i + 1];
+            if (p >= s0 && p <= s1) {
+              if (Math.abs(t1 - t0) < 0.0001) return t0;
+              const u = (p - s0) / (s1 - s0);
+              // Quintic smootherstep for ultra-gradual acceleration & braking at stops
+              const eased = u * u * u * (u * (u * 6 - 15) + 10);
+              return t0 + (t1 - t0) * eased;
+            }
+          }
+          return 0.96;
+        }
+
+        function snapVehicleAndCameraToT(t) {
+          if (!roadCurve || !campervanGroup) return;
+          const clampedT = THREE.MathUtils.clamp(t, 0.01, 0.985);
+          state.targetVanT = clampedT;
+          state.currentVanT = clampedT;
+
+          const pos = roadCurve.getPointAt(clampedT);
+          const tangent = roadCurve.getTangentAt(clampedT).normalize();
+          campervanGroup.position.set(pos.x, pos.y + 0.008, pos.z);
+          campervanGroup.lookAt(pos.x + tangent.x, pos.y + 0.008, pos.z + tangent.z);
+
+          const camHeight = isMobile ? 10.6 : 11.0;
+          const camZOffset = isMobile ? 13.6 : 13.0;
+          camera.position.set(pos.x * 0.42, camHeight, pos.z + camZOffset);
+          state.camLookAt.set(pos.x * 0.28, 0.65, pos.z - (isMobile ? 4.0 : 4.6));
+          camera.lookAt(state.camLookAt);
+        }
+
+        function stepVehiclePhysics(dt) {
+          if (!roadCurve || !campervanGroup) return;
+
+          // Frame-rate independent exponential damping toward scroll target
+          const safeDt = Math.min(dt, 0.05);
+          const prevT = state.currentVanT;
+          state.currentVanT = THREE.MathUtils.damp(
+            state.currentVanT,
+            state.targetVanT,
+            prefersReducedMotion ? 24 : 5.2,
+            safeDt
+          );
+
+          const deltaT = state.currentVanT - prevT;
+          const instantVelT = safeDt > 0.0001 ? deltaT / safeDt : 0;
+          state.velocityT = THREE.MathUtils.damp(state.velocityT, instantVelT, 9.0, safeDt);
+
+          const accelT = safeDt > 0.0001 ? (state.velocityT - state.prevVelocityT) / safeDt : 0;
+          state.prevVelocityT = state.velocityT;
+
+          const clampedT = THREE.MathUtils.clamp(state.currentVanT, 0.01, 0.985);
+          const pos = roadCurve.getPointAt(clampedT);
+          const tangent = roadCurve.getTangentAt(clampedT).normalize();
+
+          // Compute curvature & steering angle using forward/rear tangent differential
+          const span = 0.028;
+          const tBehind = THREE.MathUtils.clamp(clampedT - span * 0.4, 0.005, 0.995);
+          const tAhead = THREE.MathUtils.clamp(clampedT + span, 0.005, 0.995);
+          const tanBehind = roadCurve.getTangentAt(tBehind).normalize();
+          const tanAhead = roadCurve.getTangentAt(tAhead).normalize();
+
+          // Signed horizontal turn rate (cross product Y component)
+          const turnCrossY = tanAhead.x * tanBehind.z - tanAhead.z * tanBehind.x;
+          const rawSteer = THREE.MathUtils.clamp(turnCrossY * 3.2, -0.42, 0.42);
+          state.steerAngle = THREE.MathUtils.damp(state.steerAngle, rawSteer, 10.0, safeDt);
+
+          // Position & orient root vehicle smoothly along arc-length curve
+          campervanGroup.position.set(pos.x, pos.y + 0.008, pos.z);
+          campervanGroup.lookAt(pos.x + tangent.x, pos.y + 0.008, pos.z + tangent.z);
+
+          // Rotate wheels strictly proportional to real arc-length distance traveled
+          const linearDistance = deltaT * roadArcLength;
+          state.wheelAngle += linearDistance / WHEEL_RADIUS;
+          for (let i = 0; i < vanWheels.length; i++) {
+            vanWheels[i].rotation.x = state.wheelAngle;
+          }
+
+          // Steer front wheels smoothly into curves
+          for (let j = 0; j < frontWheelPivots.length; j++) {
+            frontWheelPivots[j].rotation.y = state.steerAngle;
+          }
+
+          // Realistic spring-damped chassis dynamics (body roll, pitch & micro-suspension)
+          if (vanChassis && !prefersReducedMotion) {
+            const speedNorm = THREE.MathUtils.clamp(Math.abs(state.velocityT) * 6.5, 0, 1.4);
+            const directionSign = Math.sign(state.velocityT) || 1;
+
+            // 1. Centrifugal lateral body roll leaning gently outside the turn
+            const targetRoll = THREE.MathUtils.clamp(
+              -state.steerAngle * speedNorm * 0.24 * directionSign,
+              -0.075,
+              0.075
+            );
+            state.bodyRoll = THREE.MathUtils.damp(state.bodyRoll, targetRoll, 7.5, safeDt);
+
+            // 2. Longitudinal pitch: nose squats slightly on acceleration, dips on braking
+            const targetPitch = THREE.MathUtils.clamp(-accelT * 0.055, -0.045, 0.045);
+            state.bodyPitch = THREE.MathUtils.damp(state.bodyPitch, targetPitch, 7.0, safeDt);
+
+            // 3. Subtle road-surface micro-suspension heave while rolling, settling to 0 at stops
+            state.roadTime += Math.abs(linearDistance) * 5.2;
+            const targetHeave =
+              speedNorm > 0.02
+                ? (Math.sin(state.roadTime) * 0.007 + Math.sin(state.roadTime * 2.3) * 0.003) *
+                  Math.min(speedNorm, 1.0)
+                : 0;
+            state.suspensionBob = THREE.MathUtils.damp(state.suspensionBob, targetHeave, 12.0, safeDt);
+
+            vanChassis.rotation.z = state.bodyRoll;
+            vanChassis.rotation.x = state.bodyPitch;
+            vanChassis.position.y = state.suspensionBob;
+          }
+
+          // Smoothly damped camera follow with subtle curve lead
+          const camHeight = isMobile ? 10.6 : 11.0;
+          const camZOffset = isMobile ? 13.6 : 13.0;
+          const lateralLead = tangent.x * (isMobile ? 0.55 : 1.15);
+          const targetCamX = pos.x * 0.42 + lateralLead;
+          const targetCamZ = pos.z + camZOffset;
+
+          camera.position.x = THREE.MathUtils.damp(camera.position.x, targetCamX, 4.8, safeDt);
+          camera.position.y = THREE.MathUtils.damp(camera.position.y, camHeight, 4.8, safeDt);
+          camera.position.z = THREE.MathUtils.damp(camera.position.z, targetCamZ, 5.4, safeDt);
+
+          const lookZ = pos.z - (isMobile ? 4.0 : 4.6);
+          const targetLookX = pos.x * 0.28 + lateralLead * 0.45;
+          state.camLookAt.x = THREE.MathUtils.damp(state.camLookAt.x, targetLookX, 5.2, safeDt);
+          state.camLookAt.y = 0.65;
+          state.camLookAt.z = THREE.MathUtils.damp(state.camLookAt.z, lookZ, 5.4, safeDt);
+          camera.lookAt(state.camLookAt);
+
+          // Highlight nearest waypoint
+          let closestIdx = 0;
+          let minDiff = Infinity;
+          for (let k = 0; k < STOP_T.length; k++) {
+            const diff = Math.abs(clampedT - STOP_T[k]);
+            if (diff < minDiff) {
+              minDiff = diff;
+              closestIdx = k;
+            }
+          }
+
+          if (closestIdx !== state.activeStop) {
+            state.activeStop = closestIdx;
+            updateActiveWaypointUI(closestIdx);
+          }
+        }
+
+        function updateActiveWaypointUI(activeIdx) {
+          const cards = document.querySelectorAll('.service-card');
+          cards.forEach((card, idx) => {
+            card.classList.toggle('is-active', idx === activeIdx);
+          });
+
+          const railItems = document.querySelectorAll('.rail-item');
+          railItems.forEach((item, idx) => {
+            item.classList.toggle('is-active', idx === activeIdx);
+          });
+
+          const navIndicator = document.getElementById('nav-stop-indicator');
+          if (navIndicator && SERVICES[activeIdx]) {
+            const svc = SERVICES[activeIdx];
+            const num = svc.number || String(activeIdx + 1).padStart(2, '0');
+            navIndicator.textContent = `${num} / ${svc.category}`;
+          }
+
+          waypointMarkers.forEach((marker, idx) => {
+            if (idx === activeIdx) {
+              marker.orbMat.color.setHex(PALETTE.blackberryCream);
+              marker.orbMat.emissive.setHex(PALETTE.blackberryCream);
+              marker.orbMat.emissiveIntensity = 0.7;
+            } else {
+              marker.orbMat.color.setHex(PALETTE.dustyOlive);
+              marker.orbMat.emissive.setHex(0x000000);
+              marker.orbMat.emissiveIntensity = 0;
+            }
+          });
+        }
+
+        function setupScrollChoreography() {
+          const scrollTrack = document.getElementById('journey-scroll-track');
+          if (!scrollTrack) return;
+
+          ScrollTrigger.create({
+            trigger: scrollTrack,
+            start: 'top 65%',
+            end: 'bottom 45%',
+            scrub: true,
+            onUpdate: (self) => {
+              state.targetVanT = mapScrollToSplineT(self.progress);
+            },
+          });
+
+          if (!prefersReducedMotion) {
+            const cards = gsap.utils.toArray('.service-card');
+            cards.forEach((card) => {
+              gsap.fromTo(
+                card,
+                { opacity: 0.25, y: 26 },
+                {
+                  opacity: 1,
+                  y: 0,
+                  duration: 0.7,
+                  ease: 'power2.out',
+                  scrollTrigger: {
+                    trigger: card,
+                    start: 'top 84%',
+                    end: 'top 48%',
+                    scrub: 0.35,
+                  },
+                }
+              );
+            });
+
+            const finalCard = document.querySelector('.final-card');
+            if (finalCard) {
+              gsap.fromTo(
+                finalCard,
+                { opacity: 0.2, y: 32 },
+                {
+                  opacity: 1,
+                  y: 0,
+                  duration: 0.85,
+                  ease: 'power2.out',
+                  scrollTrigger: {
+                    trigger: '#final-destination',
+                    start: 'top 82%',
+                    end: 'top 45%',
+                    scrub: 0.4,
+                  },
+                }
+              );
+            }
+          }
+        }
+
+        function setupFallbackScrollObserver() {
+          const sections = document.querySelectorAll('.service-checkpoint');
+          const observer = new IntersectionObserver(
+            (entries) => {
+              entries.forEach((entry) => {
+                if (entry.isIntersecting) {
+                  const idx = Number(entry.target.getAttribute('data-stop') || 0);
+                  updateActiveWaypointUI(idx);
+                }
+              });
+            },
+            { threshold: 0.5 }
+          );
+          sections.forEach((sec) => observer.observe(sec));
+        }
+
+        function playHeroEntrance() {
+          const lines = document.querySelectorAll('.hero-reveal');
+          const fades = document.querySelectorAll('.hero-fade');
+
+          if (prefersReducedMotion) {
+            gsap.set(lines, { y: '0%', opacity: 1 });
+            gsap.set(fades, { opacity: 1, y: 0 });
+            return;
+          }
+
+          gsap.fromTo(
+            lines,
+            { y: '105%', opacity: 0 },
+            {
+              y: '0%',
+              opacity: 1,
+              duration: 0.85,
+              stagger: 0.14,
+              ease: 'power3.out',
+            }
+          );
+
+          gsap.fromTo(
+            fades,
+            { opacity: 0, y: 14 },
+            {
+              opacity: 1,
+              y: 0,
+              duration: 0.8,
+              stagger: 0.12,
+              delay: 0.2,
+              ease: 'power2.out',
+            }
+          );
+        }
+
+        function bindNavigationControls() {
+          document.querySelectorAll('.rail-item').forEach((btn) => {
+            btn.addEventListener('click', () => {
+              const targetId = btn.getAttribute('data-target');
+              const targetEl = document.getElementById(targetId);
+              if (targetEl) {
+                targetEl.scrollIntoView({
+                  behavior: prefersReducedMotion ? 'auto' : 'smooth',
+                  block: 'center',
+                });
+              }
+            });
+          });
+
+          const replayBtn = document.getElementById('replay-intro-btn');
+          if (replayBtn) {
+            replayBtn.addEventListener('click', () => {
+              IntroEngine.replayIntro();
+            });
+          }
+        }
+
+        function onResize() {
+          if (!renderer || !camera) return;
+          isMobile = window.innerWidth < 768;
+          camera.aspect = window.innerWidth / window.innerHeight;
+          camera.updateProjectionMatrix();
+          renderer.setSize(window.innerWidth, window.innerHeight);
+          ScrollTrigger.refresh();
+        }
+
+        function animate() {
+          if (!webglAvailable) return;
+          requestAnimationFrame(animate);
+          const dt = journeyClock.getDelta();
+          stepVehiclePhysics(dt);
+          renderer.render(scene, camera);
+        }
+
+        return { init, playHeroEntrance };
+      })();
+
+      /* =====================================================================
+         4. BOOTSTRAP ON LOAD
+      ===================================================================== */
+      renderServiceCardsAndRail();
+
+      window.addEventListener('load', () => {
+        JourneyEngine.init();
+        IntroEngine.init();
+
+        if (document.fonts && document.fonts.ready) {
+          document.fonts.ready.then(() => {
+            IntroEngine.syncPlaneToTargetBox();
+          });
+        }
+      });
+    })();
+    });
+  </script>
+
+  <script>
+    (() => {
+      const nav = document.getElementById('main-nav');
+      const toggle = document.getElementById('home-menu-toggle');
+      const menu = document.getElementById('home-primary-nav');
+      if (!nav) return;
+      let previousY = window.scrollY;
+      let ticking = false;
+      window.addEventListener('scroll', () => {
+        if (ticking) return;
+        ticking = true;
+        window.requestAnimationFrame(() => {
+          const currentY = window.scrollY;
+          const menuOpen = menu && menu.classList.contains('is-open');
+          if (menuOpen || currentY < 42 || currentY < previousY - 7) nav.classList.remove('nav-hidden');
+          else if (currentY > 120 && currentY > previousY + 7) nav.classList.add('nav-hidden');
+          previousY = currentY;
+          ticking = false;
+        });
+      }, { passive: true });
+      if (toggle && menu) {
+        toggle.addEventListener('click', () => {
+          const open = menu.classList.toggle('is-open');
+          toggle.classList.toggle('is-open', open);
+          toggle.setAttribute('aria-expanded', String(open));
+          toggle.setAttribute('aria-label', open ? 'Close navigation' : 'Open navigation');
+          nav.classList.remove('nav-hidden');
+        });
+        menu.querySelectorAll('a').forEach((link) => link.addEventListener('click', () => {
+          menu.classList.remove('is-open');
+          toggle.classList.remove('is-open');
+          toggle.setAttribute('aria-expanded', 'false');
+        }));
+      }
+    })();
+  </script>
+
+</body>
+</html>

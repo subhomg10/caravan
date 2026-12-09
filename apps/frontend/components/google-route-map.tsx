@@ -66,6 +66,17 @@ export function GoogleRouteMap({ encodedPolyline }: { encodedPolyline: string })
     let activeKeyIndex = -1;
     let completed = false;
 
+    const handleScriptLoad = (event: Event) => {
+      if (event.currentTarget !== script) return;
+      const loadedKeyIndex = activeKeyIndex;
+      window.setTimeout(() => renderMap(loadedKeyIndex), 650);
+    };
+
+    const removeScript = () => {
+      script?.removeEventListener("load", handleScriptLoad);
+      script?.remove();
+    };
+
     const renderMap = (expectedKeyIndex = activeKeyIndex) => {
       if (!active || !mapElement.current || completed || expectedKeyIndex !== activeKeyIndex) return;
       const maps = window.google?.maps;
@@ -107,7 +118,7 @@ export function GoogleRouteMap({ encodedPolyline }: { encodedPolyline: string })
     const tryNextKey = (reason?: string) => {
       if (!active || completed) return;
       activeKeyIndex += 1;
-      script?.remove();
+      removeScript();
       // Google installs a global namespace even when a credential is rejected.
       // Clear it between candidates so the next script can initialise cleanly.
       if (activeKeyIndex > 0 && window.google) delete window.google;
@@ -124,11 +135,7 @@ export function GoogleRouteMap({ encodedPolyline }: { encodedPolyline: string })
       script.src = `https://maps.googleapis.com/maps/api/js?key=${encodeURIComponent(browserKeys[currentIndex])}&v=weekly`;
       // Allow Google's gm_authFailure callback to fire before treating the
       // script as authenticated and constructing the map instance.
-      script.addEventListener("load", () => {
-        window.setTimeout(() => {
-          if (active && currentIndex === activeKeyIndex) renderMap(currentIndex);
-        }, 650);
-      }, { once: true, signal: listenerController.signal });
+      script.addEventListener("load", handleScriptLoad, { once: true });
       script.addEventListener("error", () => {
         if (active && currentIndex === activeKeyIndex) tryNextKey();
       }, { once: true, signal: listenerController.signal });
@@ -150,7 +157,7 @@ export function GoogleRouteMap({ encodedPolyline }: { encodedPolyline: string })
     return () => {
       active = false;
       listenerController.abort();
-      script?.remove();
+      removeScript();
       if (window.gm_authFailure) window.gm_authFailure = previousAuthFailure;
     };
   }, [browserKeys.join(","), encodedPolyline]);

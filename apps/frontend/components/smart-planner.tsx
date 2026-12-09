@@ -75,6 +75,7 @@ type BudgetEstimate = {
   breakdown: { category: string; group: BudgetRange | null; known_group: BudgetRange | null }[];
   daily: { day_number: number; known_group: BudgetRange; complete: boolean }[];
   unresolved: string[];
+  estimated_categories?: string[];
   assumptions: string[];
   target_budget: number;
   emergency_reserve: number;
@@ -381,11 +382,12 @@ function RoutePill({ route }: { route: RouteInfo }) {
 function BudgetPanel({ budget }: { budget: BudgetEstimate }) {
   const format = (amount: number) => money(amount, budget.currency);
   const range = (amount: BudgetRange) => `${format(amount.low)} – ${format(amount.high)}`;
+  const estimated = new Set(budget.estimated_categories);
   return (
     <section className="smart-budget-panel">
       <div className="smart-panel-heading">
         <div><span className="smart-kicker">THE MONEY, MADE CLEARER</span><h3>What this trip could cost</h3></div>
-        <span className={`smart-budget-fit fit-${budget.budget_fit}`}>{budget.group ? "Within entered budget" : "Provisional estimate"}</span>
+        <span className={`smart-budget-fit fit-${budget.budget_fit}`}>{budget.group ? (estimated.size ? "Within budget at estimated costs" : "Within entered budget") : "Provisional estimate"}</span>
       </div>
       <div className="smart-budget-main">
         <div>
@@ -404,6 +406,7 @@ function BudgetPanel({ budget }: { budget: BudgetEstimate }) {
           <div key={item.category}>
             <span>{item.category}</span>
             <strong>{item.group ? format(item.group.typical) : "Unresolved"}</strong>
+            {estimated.has(item.category) && <small>Caravan allowance · {item.group ? range(item.group) : "partial estimate"}</small>}
             {item.group && <small>{range(item.group)}</small>}
             {item.known_group && <small>Known: {range(item.known_group)}</small>}
           </div>
@@ -575,7 +578,7 @@ export function SmartPlanner({ variant = "page" }: { variant?: "home" | "page" }
   const [minimumReply, setMinimumReply] = useState<{ key: string; minimum?: JourneyMinimum; error?: string; fxUnavailable?: boolean } | null>(null);
   const [minimumRetry, setMinimumRetry] = useState(0);
   const [costs, setCosts] = useState<Record<string, string>>({});
-  const [rooms, setRooms] = useState("1");
+  const [rooms, setRooms] = useState("");
   const [intercityMode, setIntercityMode] = useState<IntercityMode | "">("");
   const [intercityQuotes, setIntercityQuotes] = useState<Partial<Record<IntercityMode, JourneyQuote>>>({});
   const [alternativeStay, setAlternativeStay] = useState("");
@@ -883,7 +886,7 @@ export function SmartPlanner({ variant = "page" }: { variant?: "home" | "page" }
           assumed_inr_rate: rate || null,
           costs: {
             ...costRanges,
-            room_count: Number(rooms),
+            ...(rooms ? { room_count: Number(rooms) } : {}),
             intercity_by_mode: intercityQuotes,
             lodging_alternatives: alternativeStay.trim() && alternativeNight
               ? { [alternativeStay.trim()]: { low: alternativeNight, typical: alternativeNight, high: alternativeNight } } : {},
@@ -1076,13 +1079,13 @@ export function SmartPlanner({ variant = "page" }: { variant?: "home" | "page" }
 
             {(!discoveryMode || destination) && <details>
               <summary>Cost estimates and existing bookings</summary>
-              <p className="smart-provider-note">Enter prices you can verify or upper estimates you are comfortable using in {budgetCurrency}. Include existing bookings once. Use 0 only when there is no charge. Missing costs can leave your plan provisional.</p>
+              <p className="smart-provider-note">Blank fields use Caravan’s planning allowances where available. Enter your quotes or existing bookings in {budgetCurrency} to replace them. Use 0 only when there is no charge.</p>
               <div className="smart-trip-grid">
                 {COST_FIELDS.map(([key, label]) => <label key={key} className="smart-form-field">
                   <span>{label}</span>
                   <input type="number" inputMode="decimal" min="0" max="9999999999.99" step="0.01" value={costs[key] ?? ""} onChange={(event) => setCosts((current) => ({ ...current, [key]: event.target.value }))} />
                 </label>)}
-                <label className="smart-form-field"><span>Rooms</span><input type="number" min="1" max="20" step="1" value={rooms} onChange={(event) => setRooms(event.target.value)} required /></label>
+                <label className="smart-form-field"><span>Rooms</span><input type="number" min="1" max="20" step="1" placeholder={String(Math.ceil(Number(travellers) / 2))} value={rooms} onChange={(event) => setRooms(event.target.value)} /></label>
               </div>
               <p className="smart-provider-note">Enter a whole-group round-trip amount for each mode you want to compare. Include your booking once in the amount for its mode. Changing modes uses that mode’s amount.</p>
               <div className="smart-trip-grid">

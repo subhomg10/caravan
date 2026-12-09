@@ -26,6 +26,7 @@ CITIES = {
     "Tokyo": ("JP", "Tokyo", "13", 35.68, 139.69, "Asia/Tokyo"),
     "Paris": ("FR", "Île-de-France", "IDF", 48.85, 2.35, "Europe/Paris"),
     "London": ("GB", "England", "ENG", 51.50, -0.12, "Europe/London"),
+    "Vietnam": ("VN", "Vietnam", "VN", 14.05, 108.28, "Asia/Ho_Chi_Minh"),
 }
 
 
@@ -66,6 +67,7 @@ async def resolve(self, *, place_id, **kwargs):
     country, region, code, lat, lng, timezone = CITIES[place_id]
     return {
         **place(place_id, place_id, "locality", lat, lng),
+        "types": ["country"] if place_id == "Vietnam" else ["locality"],
         "timeZone": {"id": timezone},
         "addressComponents": [
             {"types": ["country"], "shortText": country},
@@ -75,7 +77,7 @@ async def resolve(self, *, place_id, **kwargs):
 
 
 async def nearby(self, *, latitude, longitude, included_types, **kwargs):
-    city = next(name for name, row in CITIES.items() if row[3:5] == (latitude, longitude))
+    city = "Hanoi" if (latitude, longitude) == (21.22, 105.80) else next(name for name, row in CITIES.items() if row[3:5] == (latitude, longitude))
     kind = included_types[0]
     if kind in {"airport", "international_airport", "train_station"}:
         return [place(f"{city}-{kind}", f"{city} {kind}", kind, latitude + 0.05, longitude + 0.02)]
@@ -85,6 +87,13 @@ async def nearby(self, *, latitude, longitude, included_types, **kwargs):
          "priceLevel": "PRICE_LEVEL_FREE" if kind == "museum" else "PRICE_LEVEL_INEXPENSIVE"}
         for index in range(1, 12)
     ]
+
+
+async def airports(self, area, country_code):
+    assert (area, country_code) == ("Vietnam", "VN")
+    return [{**place("hanoi-airport", "Noi Bai International Airport", "airport", 21.22, 105.80),
+             "types": ["airport", "international_airport"],
+             "addressComponents": [{"types": ["country"], "shortText": "VN"}]}]
 
 
 async def routes(origin, destination, mode, *, rail_only=False):
@@ -126,6 +135,7 @@ async def currencies():
 GooglePlacesAdapter.autocomplete = autocomplete
 GooglePlacesAdapter.resolve = resolve
 GooglePlacesAdapter.search_nearby = nearby
+GooglePlacesAdapter.search_airports = airports
 GeminiAdapter.generate = generate
 planner.compute_route = maps.compute_route = intercity_journey.compute_route = routes
 finance.list_currencies = currencies

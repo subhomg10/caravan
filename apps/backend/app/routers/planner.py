@@ -142,7 +142,7 @@ async def _resolve_place(provider: GooglePlacesAdapter, place_id: str) -> dict:
     return normalise_place_details(raw, requested_place_id=place_id, requested_language="en")
 
 
-async def _journey_budget(payload: JourneyBudgetRequest, provider: GooglePlacesAdapter) -> tuple[dict, dict, dict]:
+async def _journey_budget(payload: JourneyBudgetRequest, provider: GooglePlacesAdapter) -> tuple[dict, dict, dict, Decimal]:
     origin, destination = await asyncio.gather(
         _resolve_place(provider, payload.origin_place_id),
         _resolve_place(provider, payload.destination_place_id),
@@ -176,7 +176,7 @@ async def _journey_budget(payload: JourneyBudgetRequest, provider: GooglePlacesA
     return origin, destination, {
         "journey": classification, "minimum": str(minimum), "minimum_inr": inr_minimum,
         "currency": currency, "fx_note": fx_note,
-    }
+    }, rate
 
 
 @router.post("/budget-minimum")
@@ -185,7 +185,7 @@ async def journey_budget_minimum(
     provider: GooglePlacesAdapter = Depends(_places_provider),
     _rate_limit: None = Depends(limit_destination_search),
 ) -> dict:
-    _, _, minimum = await _journey_budget(payload, provider)
+    _, _, minimum, _ = await _journey_budget(payload, provider)
     return minimum
 
 
@@ -396,7 +396,7 @@ async def generate_smart_plan(
     excluded = set(payload.excluded_place_ids)
     if required & excluded:
         raise HTTPException(422, detail={"code": "conflicting_place_choices", "message": "A must-visit stop cannot also be excluded."})
-    origin, destination, minimum = await _journey_budget(payload, provider)
+    origin, destination, minimum, rate = await _journey_budget(payload, provider)
     if payload.budget_total < Decimal(minimum["minimum"]):
         raise HTTPException(422, detail={
             "code": "budget_below_minimum", **minimum,
@@ -407,7 +407,9 @@ async def generate_smart_plan(
         raise HTTPException(status_code=422, detail={"code": "destination_coordinates_missing", "message": "Caravan could not locate the selected destination. Choose a city or town result with a mapped location."})
 
     days = _days_between(payload.start_date, payload.end_date)
-    costs = PlanCosts(payload, days)
+    arrival_route = await estimate_intercity_journey(provider, origin, destination, payload.intercity_mode)
+    costs = PlanCosts(payload, days, rate=rate, distance_m=arrival_route["distance_meters"],
+                      destination_country=destination["country_code"], international=minimum["journey"] == "international")
     route_semaphore = asyncio.Semaphore(4)
     if costs.fixed.high > costs.limit.available:
         conflict = budget_conflict(
@@ -424,7 +426,6 @@ async def generate_smart_plan(
         raise HTTPException(422, detail=conflict)
     if not settings.gemini_api_key:
         raise HTTPException(status_code=503, detail={"code": "gemini_not_configured", "message": "Smart itinerary generation needs GEMINI_API_KEY in the root .env file."})
-    arrival_route = await estimate_intercity_journey(provider, origin, destination, payload.intercity_mode)
     travel_seconds = arrival_route["total_duration_seconds"]
     if arrival_route.get("reason_code") == "routes_not_found" and payload.intercity_mode == "road":
         raise HTTPException(422, detail={
@@ -442,6 +443,10 @@ async def generate_smart_plan(
     )
     if arrival_route["destination_hub"]:
         journey_context += f"Candidate destination hub: {arrival_route['destination_hub']}. "
+    country_airport = arrival_route.get("destination_airport_coordinates") if "country" in destination.get("place_types", []) else None
+    if country_airport:
+        coordinates = country_airport
+        journey_context += "A country was selected. Focus sightseeing in the area served by that arrival airport. "
     journey_context += (
         "The first date is the leaving date and the last date is the return date. "
         "Keep sightseeing flexible on both travel days, especially for a long trip or a hub transfer. "
@@ -460,7 +465,7 @@ async def generate_smart_plan(
             latitude=coordinates["latitude"],
             longitude=coordinates["longitude"],
             included_types=types,
-            radius_m=10000,
+            radius_m=30_000 if country_airport else 10_000,
             max_results=20,
             language_code="en",
             rank_preference="POPULARITY",
@@ -530,7 +535,7 @@ async def generate_smart_plan(
     if not candidates:
         raise HTTPException(422, detail={
             "code": "budget_infeasible",
-            "message": "No verified stop with a supplied estimate fits after baseline expenses and the emergency reserve. Review the estimates or reduce baseline costs.",
+            "message": "No verified stop fits after estimated baseline expenses and the emergency reserve. Review the estimates or reduce baseline costs.",
             "currency": payload.budget_currency,
             "planned_spend_limit": float(costs.limit.available),
         })
@@ -710,7 +715,10 @@ async def generate_smart_plan(
         "budget_estimate": budget,
         "exclusions": exclusions,
         "sources": ["Google Places", "Google Routes" if any(result.get("status") == "computed" for result in route_results) or arrival_route.get("status") == "computed" else "Google Maps directions links", "Gemini"],
-        "notice": "Stops come from Google Maps. Verify opening hours, pricing and availability before travelling.",
+        "notice": (
+            (f"Sightseeing is planned around {arrival_route['destination_hub']}. Choose a destination city to change the area. " if country_airport else "")
+            + "Stops come from Google Maps. Verify opening hours, pricing and availability before travelling."
+        ),
         "generated_at": datetime.now(timezone.utc).isoformat(),
         "model_version": model_version,
     }

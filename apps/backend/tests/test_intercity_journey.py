@@ -11,6 +11,7 @@ CITIES = {
     "Mumbai": (19.08, 72.88, "IN"),
     "Bengaluru": (12.97, 77.59, "IN"),
     "London": (51.51, -0.13, "GB"),
+    "Vietnam": (14.05, 108.28, "VN"),
 }
 
 
@@ -22,6 +23,7 @@ def journey_api(monkeypatch):
         latitude, longitude, country = CITIES[place_id]
         return {
             "id": place_id, "displayName": {"text": place_id},
+            "types": ["country"] if place_id == "Vietnam" else ["locality"],
             "location": {"latitude": latitude, "longitude": longitude},
             "addressComponents": [{"types": ["country"], "shortText": country}],
         }
@@ -34,8 +36,10 @@ def journey_api(monkeypatch):
         return [
             {"id": f"wrong-{city}", "displayName": {"text": "Bus Depot"}, "types": ["bus_station"],
              "location": {"latitude": latitude, "longitude": longitude}},
+            {"id": f"agent-{city}", "displayName": {"text": "Travel agency"}, "types": ["airport", "international_airport"],
+             "primaryType": "travel_agency", "location": {"latitude": latitude, "longitude": longitude}},
             {"id": f"{city}-{hub_type}", "displayName": {"text": f"{city} {hub_type}"},
-             "types": [hub_type], "location": {"latitude": latitude + 0.12, "longitude": longitude + 0.10}},
+             "types": [hub_type], "primaryType": hub_type, "location": {"latitude": latitude + 0.12, "longitude": longitude + 0.10}},
         ]
 
     async def route(origin, destination, mode, **kwargs):
@@ -47,9 +51,18 @@ def journey_api(monkeypatch):
             raise RoutesProviderError("routes_not_found", "No road route.", 404)
         return {"distance_meters": 610000, "duration_seconds": 39600, "encoded_polyline": "road-geometry"}
 
+    async def airports(self, area, country_code):
+        if country_code != "VN":
+            return []
+        assert area == "Vietnam"
+        return [{"id": "hanoi-airport", "displayName": {"text": "Noi Bai International Airport"},
+                 "types": ["international_airport", "airport"], "location": {"latitude": 21.22, "longitude": 105.80},
+                 "addressComponents": [{"types": ["country"], "shortText": "VN"}]}]
+
     monkeypatch.setattr(planner.settings, "google_maps_server_key", "fixture-place-key")
     monkeypatch.setattr(planner.GooglePlacesAdapter, "resolve", resolve)
     monkeypatch.setattr(planner.GooglePlacesAdapter, "search_nearby", nearby)
+    monkeypatch.setattr(planner.GooglePlacesAdapter, "search_airports", airports)
     monkeypatch.setattr(intercity_journey, "compute_route", route)
     return "/api/v1/planner/journey"
 
@@ -84,6 +97,17 @@ def test_mode_specific_journey_for_representative_cities(client, journey_api, or
         assert "airport" in route["origin_hub"]
         assert route["check_in_seconds"] == (180 if destination == "London" else 90) * 60
         assert route["total_duration_seconds"] == route["duration_seconds"] + route["check_in_seconds"] + route["transfer_seconds"]
+
+
+def test_flight_uses_local_airport_and_country_gateway(client, journey_api):
+    response = client.post(journey_api, json={"origin_place_id": "Siliguri", "destination_place_id": "Vietnam", "intercity_mode": "flight"})
+    assert response.status_code == 200
+    route = response.json()
+    assert route["status"] == "estimated"
+    assert route["origin_hub"] == "Siliguri airport"
+    assert route["destination_hub"] == "Noi Bai International Airport"
+    assert 1_800_000 < route["distance_meters"] < 2_300_000
+    assert route["total_duration_seconds"] > route["duration_seconds"] > 0
 
 
 def test_missing_or_unreachable_hubs_keep_metrics_unavailable(client, journey_api, monkeypatch):

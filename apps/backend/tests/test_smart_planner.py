@@ -482,6 +482,29 @@ def test_guest_exclusions_and_required_stops_are_enforced(client, budget_planner
     assert response.json()["detail"]["code"] == "conflicting_place_choices"
 
 
+def test_blank_cost_fields_use_mode_aware_allowances_and_enforce_the_spend_limit(client, budget_planner, monkeypatch):
+    from app.routers import planner
+
+    budget_planner.update(budget_total=5000, travel_mode="walk", must_visit_place_ids=[], costs={})
+    response = client.post("/api/v1/planner/generate", json=budget_planner)
+    assert response.status_code == 200, response.text
+    budget = response.json()["budget_estimate"]
+    assert budget["unresolved"] == []
+    assert {"Intercity travel", "Food", "Local transport", "Activities"} <= set(budget["estimated_categories"])
+    assert 0 < budget["group"]["high"] <= 4500
+    assert budget["emergency_reserve"] == 500
+    assert sum(day["known_group"]["high"] for day in budget["daily"]) == budget["group"]["high"]
+
+    async def flight_estimate(*args):
+        return {"distance_meters": 500_000, "total_duration_seconds": 3600, "destination_hub": "Test airport", "status": "estimated"}
+
+    monkeypatch.setattr(planner, "estimate_intercity_journey", flight_estimate)
+    budget_planner.update(intercity_mode="flight")
+    response = client.post("/api/v1/planner/generate", json=budget_planner)
+    assert response.status_code == 422
+    assert response.json()["detail"]["code"] == "budget_infeasible"
+
+
 def test_guest_required_place_outside_catalogue_is_verified(client, budget_planner, monkeypatch):
     from app.providers.gemini import GeminiAdapter
     from app.providers.google_places import DestinationProviderError, GooglePlacesAdapter

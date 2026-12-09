@@ -4,7 +4,7 @@ import asyncio
 from urllib.parse import urlencode
 
 from app.core.config import settings
-from app.providers.google_places import DestinationProviderError, GooglePlacesAdapter, _haversine_metres, normalise_nearby_place
+from app.providers.google_places import DestinationProviderError, GooglePlacesAdapter, _haversine_metres, extract_address_context, normalise_nearby_place
 from app.providers.google_routes import RoutesProviderError, compute_route
 from app.schemas.planner import IntercityMode
 
@@ -21,18 +21,46 @@ def _maps_link(origin: str, destination: str, mode: str) -> str:
 
 
 async def _nearest_hubs(provider: GooglePlacesAdapter, origin: dict, destination: dict, hub_types: list[str]) -> tuple[dict | None, dict | None]:
+    def verified_hub(row: dict, center: dict) -> dict | None:
+        hub = normalise_nearby_place(row, center_lat=center["latitude"], center_lng=center["longitude"])
+        if not hub or not hub["coordinates"]:
+            return None
+        # A travel agency or helipad may carry airport as a secondary tag.
+        primary = hub["primary_type"]
+        return hub if (primary in hub_types if primary else set(hub["types"]).intersection(hub_types)) else None
+
     async def nearest(place: dict) -> dict | None:
         center = place["coordinates"]
+        flight = "airport" in hub_types
+        country_only = "country" in place.get("place_types", [])
+        if flight and country_only:
+            return await airport_in_area(place, country_only=True, center=center)
         rows = await provider.search_nearby(
             latitude=center["latitude"], longitude=center["longitude"], included_types=hub_types,
-            radius_m=50_000, max_results=6, language_code="en", rank_preference="DISTANCE",
+            radius_m=50_000, max_results=12 if flight else 6, language_code="en", rank_preference="DISTANCE",
         )
-        candidates = []
-        for row in rows:
-            hub = normalise_nearby_place(row, center_lat=center["latitude"], center_lng=center["longitude"])
-            if hub and hub["coordinates"] and (set(hub["types"]) | {hub["primary_type"]}).intersection(hub_types):
-                candidates.append(hub)
-        return min(candidates, key=lambda row: row["distance_m"], default=None)
+        candidates = [hub for row in rows if (hub := verified_hub(row, center)) is not None]
+        hub = min(candidates, key=lambda row: row["distance_m"], default=None)
+        return await airport_in_area(place, country_only=False, center=center) if hub is None and flight else hub
+
+    async def airport_in_area(place: dict, *, country_only: bool, center: dict) -> dict | None:
+        country = place.get("country_code")
+        if not country:
+            return None
+        area = place.get("formatted_address") or place["display_name"]
+        airports = []
+        for row in await provider.search_airports(area, country):
+            components = row.get("addressComponents")
+            context = extract_address_context(components if isinstance(components, list) else [])
+            if context["country_code"] != country:
+                continue
+            airport = verified_hub(row, center)
+            if airport and (country_only or airport["distance_m"] <= 200_000):
+                airports.append(airport)
+        if country_only:
+            # Text Search ranks airports by relevance for the named country.
+            return next((item for item in airports if "international_airport" in item["types"]), airports[0] if airports else None)
+        return min(airports, key=lambda row: row["distance_m"], default=None)
 
     first, last = await asyncio.gather(nearest(origin), nearest(destination))
     return first, last
@@ -61,9 +89,7 @@ async def estimate_intercity_journey(
                 else compute_route(origin_address, destination_address, "transit", rail_only=True)
             )
             distance, duration = route.get("distance_meters"), route.get("duration_seconds")
-            if type(duration) is not int or duration < 0 or (
-                mode == "road" and (type(distance) is not int or distance < 0)
-            ):
+            if type(duration) is not int or duration < 0 or type(distance) is not int or distance < 0:
                 raise RoutesProviderError("routes_invalid_response", "Google Routes returned incomplete journey metrics.")
             return {
                 **result, **{key: route[key] for key in ("origin_hub", "destination_hub", "encoded_polyline") if key in route},
@@ -84,9 +110,7 @@ async def estimate_intercity_journey(
     if mode == "train" and (not domestic or _distance(origin, destination) > settings.rail_estimate_max_km * 1000):
         return {**result, "reason_code": "rail_route_unverified",
                 "message": "Caravan could not verify a railway connection or produce a reasonable estimate. Check railway coverage or choose another mode."}
-    hub_types = ["train_station"] if mode == "train" else (
-        ["airport", "international_airport"] if domestic else ["international_airport"]
-    )
+    hub_types = ["train_station"] if mode == "train" else ["airport", "international_airport"]
     try:
         first, last = await _nearest_hubs(provider, origin, destination, hub_types)
     except DestinationProviderError as error:
@@ -116,6 +140,7 @@ async def estimate_intercity_journey(
     return {
         **result, "distance_meters": distance, "duration_seconds": airborne, "check_in_seconds": check_in,
         "transfer_seconds": transfers, "total_duration_seconds": airborne + check_in + transfers,
+        "destination_airport_coordinates": last["coordinates"],
         "message": (
             f"Straight-line distance between Google Maps airports. Airborne time uses {settings.flight_estimate_speed_kmh} km/h "
             f"plus {settings.flight_climb_and_descent_minutes} minutes for climb and descent. Verify flight service and connections."

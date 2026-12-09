@@ -359,11 +359,24 @@ class GooglePlacesAdapter:
         if included_types:
             body["includedTypes"] = included_types
 
+        return await self._search_places("searchNearby", body, NEARBY_SEARCH_FIELD_MASK)
+
+    async def search_airports(self, area: str, country_code: str) -> list[dict[str, Any]]:
+        return await self._search_places("searchText", {
+            "textQuery": f"International airports near {area}",
+            "includedType": "airport",
+            "strictTypeFiltering": True,
+            "regionCode": "uk" if country_code == "GB" else country_code.lower(),
+            "languageCode": "en",
+            "pageSize": 8,
+        }, f"{NEARBY_SEARCH_FIELD_MASK},places.addressComponents")
+
+    async def _search_places(self, operation: str, body: dict[str, Any], field_mask: str) -> list[dict[str, Any]]:
         try:
             response = await self._request(
                 "POST",
-                f"{PLACES_API_BASE}/places:searchNearby",
-                field_mask=NEARBY_SEARCH_FIELD_MASK,
+                f"{PLACES_API_BASE}/places:{operation}",
+                field_mask=field_mask,
                 json_body=body,
             )
         except httpx.TimeoutException as exc:

@@ -152,6 +152,34 @@ async function main() {
     await test(`${args[0]} to ${args[1]} by ${args[2]}`, (page) => checkPlan(page, ...args));
   }
 
+  await test("Siliguri to Vietnam shows an estimated flight and a budget without quotes", async (page) => {
+    await page.goto(base + "/plan");
+    await choose(page, "Starting from", "Siliguri");
+    await choose(page, "Where to?", "Vietnam");
+    await page.getByRole("combobox", { name: "Travelling by" }).selectOption("flight");
+    await page.getByRole("combobox", { name: "Getting around" }).selectOption("walk");
+    await page.getByLabel("Leaving").fill("2027-02-10");
+    await page.getByLabel("Returning").fill("2027-02-11");
+    await page.locator("#smart-budget").fill("600000");
+    await page.getByText("Minimum required budget: ₹1,00,000", { exact: true }).waitFor();
+    const pending = page.waitForResponse((response) => response.url().endsWith("/planner/generate"));
+    await page.getByRole("button", { name: "Build my trip plan" }).click();
+    const response = await pending;
+    const plan = await response.json();
+    assert.equal(response.status(), 200, JSON.stringify(plan));
+    assert.equal(plan.arrival_route.status, "estimated");
+    assert.ok(plan.arrival_route.distance_meters > 0);
+    assert.ok(plan.arrival_route.duration_seconds > 0);
+    assert.ok(plan.days.every((day) => day.stops.every((stop) => stop.place_id.startsWith("Hanoi-"))));
+    assert.ok(plan.budget_estimate.group.high > 0 && plan.budget_estimate.group.high <= 540000);
+    assert.equal(plan.budget_estimate.emergency_reserve, 60000);
+    assert.deepEqual(plan.budget_estimate.unresolved, []);
+    await page.getByText("Within budget at estimated costs", { exact: true }).waitFor();
+    const journey = page.locator(".smart-arrival-panel");
+    await journey.getByText("Air distance", { exact: true }).waitFor();
+    assert.equal(await journey.getByText("Unavailable", { exact: true }).count(), 0);
+  });
+
   await test("Three minimum boundaries and an infeasible flight", async (page) => {
     for (const [from, to, cap] of [["Siliguri", "Kolkata", 5000], ["Siliguri", "Mumbai", 20000], ["Kolkata", "Tokyo", 100000]]) {
       await setupPlan(page, from, to, "flight", cap - 1, cap, cap + 1000);

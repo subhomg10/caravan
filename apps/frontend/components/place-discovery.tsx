@@ -186,13 +186,13 @@ export function PlaceDiscovery({
   useEffect(() => {
     if (!selectedPlaceId) return;
     const controller = new AbortController();
-    async function loadPlaceDetails() {
+    async function loadPlaceDetails(placeId: string) {
       setDetailsLoading(true);
       setDetailsError(null);
       setDetails(null);
       try {
         const language = typeof navigator !== "undefined" ? navigator.language || "en" : "en";
-        const response = await fetch(`${API_BASE}/places/${encodeURIComponent(selectedPlaceId)}?language_code=${encodeURIComponent(language)}`, {
+        const response = await fetch(`${API_BASE}/places/${encodeURIComponent(placeId)}?language_code=${encodeURIComponent(language)}`, {
           signal: controller.signal,
           headers: { Accept: "application/json" },
           cache: "no-store",
@@ -206,7 +206,7 @@ export function PlaceDiscovery({
         if (!controller.signal.aborted) setDetailsLoading(false);
       }
     }
-    void loadPlaceDetails();
+    void loadPlaceDetails(selectedPlaceId);
     return () => controller.abort();
   }, [selectedPlaceId]);
 

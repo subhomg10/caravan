@@ -107,12 +107,13 @@ export function LocalPlaces({ citySlug }: { citySlug?: string }) {
 
   useEffect(() => {
     if (!city) return;
+    const { latitude, longitude } = city;
     const controller = new AbortController();
     async function loadPlaces() {
       setLoadingPlaces(true);
       setPlacesError(null);
       const params = new URLSearchParams({
-        latitude: String(city.latitude), longitude: String(city.longitude), category,
+        latitude: String(latitude), longitude: String(longitude), category,
         radius_m: String(radius), limit: "24", language: typeof navigator !== "undefined" ? navigator.language || "en" : "en",
       });
       try {

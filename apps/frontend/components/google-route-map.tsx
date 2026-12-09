@@ -60,6 +60,7 @@ export function GoogleRouteMap({ encodedPolyline }: { encodedPolyline: string })
 
   useEffect(() => {
     if (!browserKeys.length || !encodedPolyline || !mapElement.current) return;
+    const listenerController = new AbortController();
     let active = true;
     let script: HTMLScriptElement | null = null;
     let activeKeyIndex = -1;
@@ -127,10 +128,10 @@ export function GoogleRouteMap({ encodedPolyline }: { encodedPolyline: string })
         window.setTimeout(() => {
           if (active && currentIndex === activeKeyIndex) renderMap(currentIndex);
         }, 650);
-      }, { once: true });
+      }, { once: true, signal: listenerController.signal });
       script.addEventListener("error", () => {
         if (active && currentIndex === activeKeyIndex) tryNextKey();
-      }, { once: true });
+      }, { once: true, signal: listenerController.signal });
       document.head.appendChild(script);
     };
 
@@ -148,10 +149,8 @@ export function GoogleRouteMap({ encodedPolyline }: { encodedPolyline: string })
 
     return () => {
       active = false;
-      if (script) {
-        script.removeEventListener("load", renderMap);
-        script.remove();
-      }
+      listenerController.abort();
+      script?.remove();
       if (window.gm_authFailure) window.gm_authFailure = previousAuthFailure;
     };
   }, [browserKeys.join(","), encodedPolyline]);

@@ -2,7 +2,7 @@
 
 ## Preconfigured in this handover
 
-The private root `.env` contains the Gemini, WeatherAPI, OpenWeather, Geoapify and Google Maps values supplied for this local handover. The web app's `apps/web/.env.local` contains the local API base URL and the browser-side Maps JavaScript key. Values are not repeated in this document or in test output.
+The private root `.env` contains the Gemini, WeatherAPI, OpenWeather, Geoapify and Google Maps values supplied for this local handover. The web app's `apps/frontend/.env.local` contains the local API base URL and the browser-side Maps JavaScript key. Values are not repeated in this document or in test output.
 
 | Provider | Environment variable | Used for | Handover state |
 |---|---|---|---|
@@ -14,20 +14,20 @@ The private root `.env` contains the Gemini, WeatherAPI, OpenWeather, Geoapify a
 | Frankfurter | `FRANKFURTER_BASE_URL` | Currency reference rates | Configured; no API key required; live call could not be verified from this build network. |
 | Google Places | `GOOGLE_MAPS_SERVER_KEY` | Destination autocomplete/resolution and nearby places | Configured with the supplied Google Maps key. |
 | Google Routes | `GOOGLE_MAPS_ROUTES_KEY` | Route distance, duration and encoded polyline | Configured with the supplied Google Maps key. |
-| Google Maps JavaScript | `NEXT_PUBLIC_GOOGLE_MAPS_BROWSER_KEY` | Browser map rendering | Configured with the same supplied Google Maps key for local testing. This value is public in the browser bundle. |
+| Google Maps JavaScript | `NEXT_PUBLIC_GOOGLE_MAPS_BROWSER_KEY` | Browser map rendering | Use a distinct key restricted to the Maps JavaScript API and the allowed browser referrers. |
 | Ticketmaster | `TICKETMASTER_API_KEY` | Event discovery | Not supplied; event search returns a clear not-configured state. |
 
 ## Google Maps key requirements
 
 Enable these APIs in the Google Cloud project associated with the supplied key and make sure billing is active: **Places API (New)**, **Routes API**, and **Maps JavaScript API**. The application has separate environment-variable locations for server and browser use.
 
-**Important credential limitation:** Google recommends separate keys for server-side web services and browser-side Maps JavaScript. Server-side web-service keys should use IP-address application restrictions; browser keys should use HTTP-referrer restrictions. A single key cannot use both application-restriction types simultaneously. The same supplied key is duplicated into the three local variables only to make the current local setup attempt all features without requiring source-code edits. It will work in both contexts only if the key's current restrictions permit both. Do not publish or deploy this shared-key setup. Before public deployment, create a server key restricted to the required Places API (New) and Routes API services and the server's IP address, plus a separate browser key restricted to the Maps JavaScript API and approved website referrers.
+The release audit found a Google key shared by the local browser and server configuration and present in an older local client bundle. Treat that key as exposed. Rotate it, use a separate server key restricted to the required Places and Routes APIs, and use a separate browser key restricted to Maps JavaScript and approved HTTP referrers. The revised local build filters browser keys that match the server keys it can see in the environment or repository-root configuration. Separate cloud services still require separate provider credentials.
 
 Google's guidance: [API security best practices](https://developers.google.com/maps/api-security-best-practices), [Maps Platform FAQ](https://developers.google.com/maps/faq), [Places API key setup](https://developers.google.com/maps/documentation/places/web-service/get-api-key), and [Routes API key setup](https://developers.google.com/maps/documentation/routes/get-api-key).
 
 ## Gemini and WeatherAPI
 
-The Gemini adapter calls the REST `generateContent` endpoint with `GEMINI_API_KEY` and `GEMINI_MODEL`. The configured model is `gemini-3.1-flash-lite`. The key/model combination still needs a live provider request to confirm availability and permissions.
+The Gemini adapter calls the REST `generateContent` endpoint with `GEMINI_API_KEY` and `GEMINI_MODEL`. The configured model is `gemini-3.1-flash-lite`. The release audit verified the configured model with a bounded live request. Future provider availability depends on the active key, model and account.
 
 WeatherAPI calls `forecast.json`. The available forecast horizon and alerts depend on the account plan.
 
@@ -37,7 +37,7 @@ To enable event discovery, create a Ticketmaster Discovery API app and place its
 
 ## Local verification commands
 
-From `apps/api`, run the provider smoke test:
+From `apps/backend`, run the provider smoke test:
 
 ```powershell
 .venv\Scripts\python.exe scripts\smoke_providers.py
@@ -59,7 +59,7 @@ The smoke scripts do not print credentials. `/api/v1/providers/status` reports o
 
 ## Secret handling
 
-The root `.env` and `apps/web/.env.local` are ignored by Git. This handover ZIP includes both files because the request was to preload the supplied keys. Treat the ZIP as private. The credentials have been pasted into a chat and bundled in an archive; rotate them before sharing the project or deploying it publicly.
+The root `.env` and `apps/frontend/.env.local` are ignored by Git. This handover ZIP includes both files because the request was to preload the supplied keys. Treat the ZIP as private. The credentials have been pasted into a chat and bundled in an archive; rotate them before sharing the project or deploying it publicly.
 
 
 ## Additional local-discovery and weather providers

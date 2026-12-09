@@ -8,8 +8,9 @@ from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from app.core.dependencies import get_current_user
+from app.core.saved_trip_budget import commit_trip_revision, validate_saved_budget
 from app.db.session import get_db
-from app.models import Trip, TripDestination, TripMember, TripRevision, User
+from app.models import BookingReference, Budget, Trip, TripDay, TripDestination, TripMember, TripRevision, User
 from app.schemas.trips import TripCreate, TripListResponse, TripResponse, TripUpdate
 
 router = APIRouter(prefix="/trips", tags=["trips"])
@@ -43,6 +44,7 @@ def _to_response(db: Session, trip: Trip) -> TripResponse:
         budget_total=trip.budget_total,
         budget_currency=trip.budget_currency,
         notes=notes if isinstance(notes, str) else None,
+        journey=preferences.get("journey"),
         revision=trip.revision,
         created_at=trip.created_at,
         updated_at=trip.updated_at,
@@ -84,6 +86,8 @@ def create_trip(
         "interests": payload.interests,
         "notes": payload.notes,
     }
+    if payload.journey:
+        preferences["journey"] = payload.journey.model_dump(mode="json")
     trip = Trip(
         owner_id=user.id,
         title=title,
@@ -120,6 +124,8 @@ def create_trip(
             change_payload={"fields": ["title", "destination", "dates", "travellers", "pace", "interests", "budget", "notes"]},
         )
     )
+    if payload.journey:
+        validate_saved_budget(db, trip)
     db.commit()
     db.refresh(trip)
     return _to_response(db, trip)
@@ -169,6 +175,18 @@ def update_trip(
     next_start = changes.get("start_date", trip.start_date)
     next_end = changes.get("end_date", trip.end_date)
     _validate_date_pair(next_start, next_end)
+    dates_changed = (next_start, next_end) != (trip.start_date, trip.end_date)
+    if dates_changed:
+        days = list(db.scalars(select(TripDay).where(TripDay.trip_id == trip.id)))
+        bookings = db.scalars(select(BookingReference).where(BookingReference.trip_id == trip.id))
+        fixed_dates = [day.local_date for day in days]
+        fixed_dates.extend(
+            booked_at.date() for booking in bookings for booked_at in (booking.starts_at, booking.ends_at) if booked_at
+        )
+        if fixed_dates and (not next_start or not next_end or min(fixed_dates) < next_start or max(fixed_dates) > next_end):
+            raise HTTPException(409, detail="The new dates would leave existing itinerary days or bookings outside the trip. Review those items before changing the dates.")
+        for day in days:
+            day.day_number = (day.local_date - next_start).days + 1
 
     if "title" in changes:
         if changes["title"] is None or len(changes["title"]) < 2:
@@ -188,6 +206,12 @@ def update_trip(
         if changes["budget_currency"] is None:
             raise HTTPException(status_code=422, detail="Budget currency cannot be cleared.")
         trip.budget_currency = changes["budget_currency"]
+    if changes.keys() & {"budget_total", "budget_currency"}:
+        budget = db.scalar(select(Budget).where(Budget.trip_id == trip.id))
+        if budget is not None:
+            if trip.budget_currency != budget.currency:
+                raise HTTPException(422, detail="Change the currency in the budget editor so you can enter allocations in the new currency.")
+            budget.total_amount = trip.budget_total
 
     preferences: dict[str, Any] = dict(trip.preferences or {})
     for key in ("traveller_count", "interests", "notes"):
@@ -195,13 +219,19 @@ def update_trip(
             if key in {"traveller_count", "interests"} and changes[key] is None:
                 raise HTTPException(status_code=422, detail=f"Trip {key.replace('_', ' ')} cannot be cleared.")
             preferences[key] = changes[key]
-    if preferences != (trip.preferences or {}):
-        trip.preferences = preferences
+    if "journey" in changes:
+        if payload.journey:
+            preferences["journey"] = payload.journey.model_dump(mode="json")
+        else:
+            preferences.pop("journey", None)
 
     if "destination" in changes:
         if changes["destination"] is None or len(changes["destination"]) < 2:
             raise HTTPException(status_code=422, detail="Destination must contain at least two characters.")
         destination = _destination_for(db, trip.id)
+        if destination is None or destination.label != changes["destination"]:
+            if "journey" not in changes:
+                preferences.pop("journey", None)
         if destination is None:
             destination = TripDestination(trip_id=trip.id, sort_order=0, label=changes["destination"], source_metadata={"source": "traveller_input"})
             db.add(destination)
@@ -211,11 +241,16 @@ def update_trip(
             destination.provider_place_id = None
             destination.source_metadata = {"source": "traveller_input"}
 
+    if preferences != (trip.preferences or {}):
+        trip.preferences = preferences
+
     if "status" in changes:
         if changes["status"] is None:
             raise HTTPException(status_code=422, detail="Trip status cannot be cleared.")
         trip.status = changes["status"]
 
+    if dates_changed or changes.keys() & {"budget_total", "budget_currency", "traveller_count", "destination", "journey"}:
+        validate_saved_budget(db, trip)
     trip.revision += 1
     db.add(
         TripRevision(
@@ -226,6 +261,6 @@ def update_trip(
             change_payload={"fields": sorted(changes.keys())},
         )
     )
-    db.commit()
+    commit_trip_revision(db)
     db.refresh(trip)
     return _to_response(db, trip)

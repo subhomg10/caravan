@@ -33,6 +33,83 @@ def create_trip(client, token, start=None, days=3):
     return response.json()
 
 
+def test_saved_edits_reject_over_budget_and_preserve_revision(client):
+    token, _ = register(client, "strict-budget-edit@example.com")
+    trip = create_trip(client, token)
+    headers = {"Authorization": f"Bearer {token}"}
+    url = f"/api/v1/trips/{trip['id']}"
+    itinerary = f"{url}/itinerary"
+    free_day = {"day_number": 1, "name": "Booked activity", "category": "activity", "priority": "must_do", "estimated_cost": "700"}
+    first = client.post(f"{itinerary}/stops", headers=headers, json=free_day)
+    assert first.status_code == 201, first.text
+    stop_id = first.json()["id"]
+    before = client.get(url, headers=headers).json()
+    denied = client.post(f"{itinerary}/stops", headers=headers, json={**free_day, "day_number": 2, "name": "Excursion", "estimated_cost": "201"})
+    assert denied.status_code == 409, denied.text
+    assert denied.json()["detail"]["planned_spend_limit"] == 900
+    denied = client.patch(f"{itinerary}/stops/{stop_id}", headers=headers, json={"estimated_cost": "910"})
+    assert denied.status_code == 409, denied.text
+    denied = client.patch(url, headers=headers, json={"budget_total": "750"})
+    assert denied.status_code == 409, denied.text
+    denied = client.put(f"{url}/budget", headers=headers, json={"total_amount": "750", "currency": "EUR"})
+    assert denied.status_code == 409, denied.text
+    denied = client.delete(f"{itinerary}/stops/{stop_id}", headers=headers)
+    assert denied.status_code == 409, denied.text
+    assert client.get(url, headers=headers).json()["revision"] == before["revision"]
+    after = client.get(itinerary, headers=headers).json()
+    assert after["total_days"] == 1
+    assert after["days"][0]["stops"][0]["estimated_cost"] == "700.00"
+    assert after["planning_budget"]["status"] == "provisional"
+
+    feasible = client.put(f"{url}/budget", headers=headers, json={
+        "total_amount": "500", "currency": "EUR", "is_per_person": True, "people_count": 2,
+        "categories": [{"category": "activities", "planned_amount": "750"}],
+    })
+    assert feasible.status_code == 200, feasible.text
+    assert feasible.json()["planning_budget"]["known_planned_spend"] == "750.00"
+    assert feasible.json()["planning_budget"]["emergency_reserve"] == "100.00"
+
+
+def test_saved_stop_overlap_and_overnight_edits_preserve_committed_schedule(client):
+    token, _ = register(client, "schedule-audit@example.com")
+    trip = create_trip(client, token)
+    headers = {"Authorization": f"Bearer {token}"}
+    base = f"/api/v1/trips/{trip['id']}"
+    endpoint = base + "/itinerary/stops"
+    first = client.post(endpoint, headers=headers, json={
+        "day_number": 1, "name": "Morning visit", "start_time": "10:00", "duration_minutes": 90,
+    })
+    assert first.status_code == 201, first.text
+    second = client.post(endpoint, headers=headers, json={
+        "day_number": 1, "name": "Next visit", "start_time": "11:30", "duration_minutes": 60,
+    })
+    assert second.status_code == 201, second.text
+    revision = client.get(base, headers=headers).json()["revision"]
+    stop_url = f"{endpoint}/{second.json()['id']}"
+    response = client.patch(stop_url, headers=headers, json={"start_time": "11:15"})
+    assert response.status_code == 409
+    assert response.json()["detail"]["code"] == "itinerary_stop_overlap"
+    response = client.patch(stop_url, headers=headers, json={"start_time": "23:59"})
+    assert response.status_code == 422
+    assert response.json()["detail"]["code"] == "stop_outside_day"
+    assert client.get(base, headers=headers).json()["revision"] == revision
+    current = client.get(base + "/itinerary", headers=headers).json()
+    assert [stop["start_time"] for stop in current["days"][0]["stops"]] == ["10:00", "11:30"]
+
+
+def test_date_change_keeps_fixed_bookings(client):
+    token, _ = register(client, "strict-booking-dates@example.com")
+    trip = create_trip(client, token)
+    headers = {"Authorization": f"Bearer {token}"}
+    url = f"/api/v1/trips/{trip['id']}"
+    booking = {"category": "stay", "label": "Booked stay", "starts_at": f"{trip['start_date']}T15:00"}
+    assert client.post(f"{url}/bookings", headers=headers, json=booking).status_code == 201
+    response = client.patch(url, headers=headers, json={"start_date": trip["end_date"]})
+    assert response.status_code == 409, response.text
+    assert client.get(url, headers=headers).json()["start_date"] == trip["start_date"]
+    assert client.get(f"{url}/bookings", headers=headers).json()["bookings"][0]["label"] == booking["label"]
+
+
 @pytest.mark.anyio
 async def test_generate_ai_itinerary_and_refuse_implicit_overwrite(client, monkeypatch):
     token, _ = register(client)
@@ -194,7 +271,11 @@ async def test_ask_caravan_chat_public_mode_and_trip_context(client, monkeypatch
     assert response.json()["trip_context_attached"] is True
 
 
-def test_provider_status_reports_new_adapters(client):
+def test_provider_status_reports_new_adapters(client, monkeypatch):
+    from app.core.config import settings
+
+    monkeypatch.setattr(settings, "gemini_api_key", "fixture-gemini-key")
+    monkeypatch.setattr(settings, "weatherapi_key", "fixture-weather-key")
     response = client.get("/api/v1/providers/status")
     assert response.status_code == 200
     providers = {item["provider"]: item for item in response.json()["providers"]}

@@ -1,7 +1,10 @@
 "use client";
 
+import { afterBrowserPaint } from "@/lib/after-browser-paint";
+import { GoogleRouteMap } from "@/components/google-route-map";
 import { FormEvent, useEffect, useRef, useState } from "react";
-import { API_BASE, getApiError } from "@/lib/caravan-api";
+import { API_BASE, AUTH_TOKEN_KEY, getApiError } from "@/lib/caravan-api";
+import { INTERCITY_MODES, isIntercityMode, journeyDistance, journeyDuration, journeyMode, type IntercityJourney, type IntercityMode, type JourneyQuote, type SavedJourney } from "@/lib/intercity-journey";
 import { downloadTripPdf } from "@/lib/trip-pdf";
 
 type PlaceSuggestion = {
@@ -22,6 +25,7 @@ type RouteInfo = {
   duration_seconds: number | null;
   google_maps_url: string;
   route_metrics_available?: boolean;
+  encoded_polyline?: string | null;
   message?: string;
 };
 type Recommendation = {
@@ -30,7 +34,12 @@ type Recommendation = {
   address: string;
   why: string;
   best_for: string;
-  arrival_route: RouteInfo;
+  arrival_route: {
+    status: RouteInfo["status"] | "pending_selection";
+    distance_meters: number | null;
+    duration_seconds: number | null;
+    google_maps_url: string | null;
+  };
 };
 type ItineraryStop = {
   place_id: string;
@@ -56,30 +65,87 @@ type ItineraryDay = {
   stops: ItineraryStop[];
 };
 type BudgetRange = { low: number; typical: number; high: number };
+type JourneyMinimum = { journey: "same_state" | "interstate" | "international"; minimum: string; currency: string; fx_note: string | null };
 type BudgetEstimate = {
   currency: string;
   traveller_count: number;
-  per_person: BudgetRange;
-  group: BudgetRange;
-  breakdown: { category: string; per_person: BudgetRange; group: BudgetRange }[];
+  per_person: BudgetRange | null;
+  group: BudgetRange | null;
+  known_group: BudgetRange;
+  breakdown: { category: string; group: BudgetRange | null; known_group: BudgetRange | null }[];
+  daily: { day_number: number; known_group: BudgetRange; complete: boolean }[];
+  unresolved: string[];
   assumptions: string[];
-  target_budget: number | null;
-  budget_fit: "within_budget" | "tight" | "above_budget" | null;
+  target_budget: number;
+  emergency_reserve: number;
+  planned_spend_limit: number;
+  discretionary_balance: number | null;
+  budget_fit: "within_budget" | "provisional";
   estimate_note: string;
 };
 type PlanResult = {
   destination: { place_id: string; name: string; address: string | null; coordinates: { latitude: number; longitude: number }; google_maps_url: string | null; attribution: string };
-  trip: { origin: string; start_date: string; end_date: string; days: number; traveller_count: number; pace: string; interests: string[]; travel_mode: string; budget_target: string | null };
-  arrival_route: RouteInfo;
+  trip: { origin: string; origin_place_id: string; start_date: string; end_date: string; days: number; traveller_count: number; pace: string; interests: string[]; travel_mode: string; intercity_mode: IntercityMode; budget_target: string | null };
+  arrival_route: IntercityJourney;
   days: ItineraryDay[];
   budget_estimate: BudgetEstimate;
+  exclusions: { place_id: string; name: string; reason: string }[];
   sources: string[];
   notice: string;
   generated_at: string;
   model_version: string | null;
 };
 
-type ApiPayloadError = { detail?: string | { message?: string } };
+type ApiPayloadError = { detail?: string | { message?: string; code?: string } };
+
+type SavedTripBrief = {
+  destination: string;
+  start_date: string | null;
+  end_date: string | null;
+  traveller_count: number;
+  pace: string | null;
+  interests: string[];
+  budget_total: string | null;
+  budget_currency: string;
+  journey: SavedJourney | null;
+};
+
+const INTERCITY_MODE_KEY = "caravan.plan.intercity-mode";
+const PLANNER_DRAFT_KEY = "caravan.plan.brief.v1";
+
+type PlaceChoice = { rule: "required" | "excluded"; label: string };
+
+type PlannerDraft = {
+  additionalPreferences?: string;
+  placeChoices?: Record<string, PlaceChoice>;
+  originId?: string;
+  destinationId?: string;
+  originText?: string;
+  destinationText?: string;
+  startDate: string;
+  endDate: string;
+  travellers: string;
+  pace: string;
+  interests: string[];
+  budget: string;
+  currency: string;
+  assumedRate: string;
+  travelMode: string;
+  intercityMode: IntercityMode | "";
+  costs: Record<string, string>;
+  rooms: string;
+  intercityQuotes: Partial<Record<IntercityMode, JourneyQuote>>;
+  alternativeStay: string;
+  alternativeNight: string;
+};
+
+const COST_FIELDS = [
+  ["room_night", "Accommodation per room per night"],
+  ["meals_person_day", "All meals per person per day"],
+  ["local_group_day", "All local transport for the group per day"],
+  ["activity_person", "Admission and extras per person per activity"],
+  ["other_group", "Other costs for the group"],
+] as const;
 
 const INTEREST_OPTIONS = [
   ["food", "Food"], ["culture", "Culture"], ["history", "History"], ["nature", "Nature"],
@@ -138,7 +204,7 @@ function PlacePicker({
   const abortRef = useRef<AbortController | null>(null);
   const inputId = `place-${label.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`;
 
-  useEffect(() => {
+  useEffect(() => afterBrowserPaint(() => {
     const clean = value.trim();
     if (clean.length < 2 || selected?.label === value) {
       setSuggestions([]);
@@ -163,7 +229,7 @@ function PlacePicker({
         const response = await fetch(`${API_BASE}/destinations/autocomplete?${params.toString()}`, {
           headers: { Accept: "application/json" },
           cache: "no-store",
-          signal: controller.signal,
+          signal: AbortSignal.any([controller.signal, AbortSignal.timeout(25_000)]),
         });
         if (!response.ok) throw new Error(await getApiError(response, "Destination search is unavailable"));
         const payload = await response.json() as { suggestions?: PlaceSuggestion[] };
@@ -182,7 +248,7 @@ function PlacePicker({
       window.clearTimeout(timer);
       controller.abort();
     };
-  }, [value, selected?.label]);
+  }), [value, selected?.label]);
 
   function choose(item: PlaceSuggestion) {
     onValueChange(item.text);
@@ -221,6 +287,7 @@ function PlacePicker({
           aria-autocomplete="list"
           aria-expanded={suggestions.length > 0}
           aria-controls={`${inputId}-suggestions`}
+          aria-activedescendant={activeIndex >= 0 && activeIndex < suggestions.length ? `${inputId}-suggestion-${activeIndex}` : undefined}
         />
         {loading && <span className="smart-input-spinner" aria-label="Searching" />}
         {selected && <span className="smart-selected-check" aria-label="Place selected">✓</span>}
@@ -231,13 +298,14 @@ function PlacePicker({
             <button
               type="button"
               role="option"
+              id={`${inputId}-suggestion-${index}`}
               aria-selected={activeIndex === index}
               className={activeIndex === index ? "is-active" : ""}
               key={suggestion.place_id}
               onMouseEnter={() => setActiveIndex(index)}
               onClick={() => choose(suggestion)}
             >
-              <span className="smart-suggestion-pin">⌖</span>
+              <span className="smart-suggestion-pin" aria-hidden="true">⌖</span>
               <span><strong>{suggestion.main_text}</strong><small>{suggestion.secondary_text}</small></span>
               <span aria-hidden="true">↗</span>
             </button>
@@ -265,7 +333,7 @@ async function readJson<T>(response: Response, fallback: string): Promise<T> {
 
 function money(value: number, currency: string): string {
   try {
-    return new Intl.NumberFormat(undefined, { style: "currency", currency, maximumFractionDigits: 0 }).format(value);
+    return new Intl.NumberFormat(currency === "INR" ? "en-IN" : undefined, { style: "currency", currency, minimumFractionDigits: 0, maximumFractionDigits: 2 }).format(value);
   } catch {
     return `${Math.round(value).toLocaleString()} ${currency}`;
   }
@@ -311,37 +379,41 @@ function RoutePill({ route }: { route: RouteInfo }) {
 }
 
 function BudgetPanel({ budget }: { budget: BudgetEstimate }) {
-  const fitLabel = budget.budget_fit === "within_budget" ? "Looks within budget" : budget.budget_fit === "tight" ? "A little tight" : budget.budget_fit === "above_budget" ? "Over your target" : null;
+  const format = (amount: number) => money(amount, budget.currency);
+  const range = (amount: BudgetRange) => `${format(amount.low)} – ${format(amount.high)}`;
   return (
     <section className="smart-budget-panel">
       <div className="smart-panel-heading">
         <div><span className="smart-kicker">THE MONEY, MADE CLEARER</span><h3>What this trip could cost</h3></div>
-        {fitLabel && <span className={`smart-budget-fit fit-${budget.budget_fit}`}>{fitLabel}</span>}
+        <span className={`smart-budget-fit fit-${budget.budget_fit}`}>{budget.group ? "Within entered budget" : "Provisional estimate"}</span>
       </div>
       <div className="smart-budget-main">
         <div>
-          <small>ESTIMATED GROUP TOTAL</small>
-          <strong>{money(budget.group.typical, budget.currency)}</strong>
-          <span>{money(budget.group.low, budget.currency)} – {money(budget.group.high, budget.currency)}</span>
+          <small>{budget.group ? "ESTIMATED GROUP TOTAL" : "KNOWN GROUP SUBTOTAL"}</small>
+          <strong>{format(budget.known_group.typical)}</strong>
+          <span>{range(budget.known_group)}</span>
         </div>
         <div>
           <small>PER PERSON</small>
-          <strong>{money(budget.per_person.typical, budget.currency)}</strong>
-          <span>{money(budget.per_person.low, budget.currency)} – {money(budget.per_person.high, budget.currency)}</span>
+          <strong>{budget.per_person ? format(budget.per_person.typical) : "Unresolved"}</strong>
+          {budget.per_person && <span>{range(budget.per_person)}</span>}
         </div>
       </div>
       <div className="smart-budget-breakdown">
         {budget.breakdown.map((item) => (
           <div key={item.category}>
             <span>{item.category}</span>
-            <strong>{money(item.group.typical, budget.currency)}</strong>
-            <small>{money(item.group.low, budget.currency)} – {money(item.group.high, budget.currency)}</small>
+            <strong>{item.group ? format(item.group.typical) : "Unresolved"}</strong>
+            {item.group && <small>{range(item.group)}</small>}
+            {item.known_group && <small>Known: {range(item.known_group)}</small>}
           </div>
         ))}
       </div>
-      {budget.target_budget !== null && (
-        <div className="smart-budget-target"><span>Your target</span><strong>{money(budget.target_budget, budget.currency)}</strong></div>
-      )}
+      <div className="smart-budget-target"><span>Your budget</span><strong>{format(budget.target_budget)}</strong></div>
+      <div className="smart-budget-target"><span>Protected emergency reserve</span><strong>{format(budget.emergency_reserve)}</strong></div>
+      <div className="smart-budget-target"><span>Spending limit after reserve</span><strong>{format(budget.planned_spend_limit)}</strong></div>
+      {budget.discretionary_balance !== null && <div className="smart-budget-target"><span>Remaining after upper estimates</span><strong>{format(budget.discretionary_balance)}</strong></div>}
+      {budget.unresolved.length > 0 && <p className="smart-budget-note">Costs to verify: {budget.unresolved.join(", ")}.</p>}
       {budget.assumptions.length > 0 && (
         <div className="smart-budget-assumptions"><strong>Assumptions</strong>{budget.assumptions.map((assumption) => <p key={assumption}>{assumption}</p>)}</div>
       )}
@@ -350,13 +422,47 @@ function BudgetPanel({ budget }: { budget: BudgetEstimate }) {
   );
 }
 
-function PlanResults({ result, onEdit }: { result: PlanResult; onEdit: () => void }) {
-  const routeLabel = routeModeLabel(result.trip.travel_mode);
+function JourneyOverview({ journey, onRetry, status }: {
+  journey: IntercityJourney;
+  onRetry: () => void;
+  status: string | null;
+}) {
+  const mode = journeyMode(journey.mode);
+  const estimated = journey.status === "estimated";
+  return (
+    <div className="smart-arrival-panel">
+      <span className="smart-kicker">JOURNEY OVERVIEW</span>
+      <h3>{journey.origin}<br /><em>to {journey.destination}</em></h3>
+      <p className="smart-route-fallback">{mode.label} · {estimated ? "Approximate estimate" : journey.status === "computed" ? "Google Maps" : "Journey unavailable"}</p>
+      <div className="smart-arrival-metrics">
+        <div><strong>{journeyDistance(journey.distance_meters, estimated)}</strong><small>{mode.distance}</small></div>
+        <div><strong>{journeyDuration(journey.duration_seconds, estimated)}</strong><small>{mode.duration}</small></div>
+      </div>
+      {(journey.origin_hub || journey.destination_hub) && <p className="smart-route-fallback">{journey.origin_hub || "Departure hub unavailable"} → {journey.destination_hub || "Arrival hub unavailable"}</p>}
+      {journey.mode === "flight" && journey.total_duration_seconds !== null && <>
+        <p className="smart-route-fallback">Check-in buffer {journeyDuration(journey.check_in_seconds)} · Airport transfers {journeyDuration(journey.transfer_seconds)}</p>
+        <p className="smart-route-fallback">Estimated total journey time {journeyDuration(journey.total_duration_seconds, true)}</p>
+      </>}
+      <p className="smart-route-fallback">{journey.message}</p>
+      {journey.google_maps_url && <a className="smart-route-button" href={journey.google_maps_url} target="_blank" rel="noreferrer">{journey.mode === "train" ? "Check transit in Google Maps" : "Open full route in Google Maps"} <span>↗</span></a>}
+      {journey.status === "unavailable" && <button className="button-quiet" type="button" onClick={onRetry} disabled={status === "Checking journey…"}>Retry journey</button>}
+      {status && <p className="smart-route-fallback" role="status">{status}</p>}
+    </div>
+  );
+}
+
+function PlanResults({ result, onEdit, onRetryJourney, journeyStatus }: {
+  result: PlanResult;
+  onEdit: () => void;
+  onRetryJourney: () => void;
+  journeyStatus: string | null;
+}) {
+  const [openMapDay, setOpenMapDay] = useState<number | null>(null);
   return (
     <section className="smart-results" aria-live="polite">
       <div className="smart-results-heading">
         <div>
-          <span className="smart-kicker"><i /> YOUR TRIP PLAN IS READY</span>
+          <span className="smart-kicker"><i /> {result.budget_estimate.budget_fit === "provisional" ? "PROVISIONAL TRIP PLAN" : "YOUR TRIP PLAN IS READY"}</span>
           <h2>{result.destination.name}<br /><em>is calling.</em></h2>
           <p>{result.destination.address || result.destination.name} · {dateRange(result.trip.start_date, result.trip.end_date)} · {result.trip.traveller_count} {result.trip.traveller_count === 1 ? "traveller" : "travellers"}</p>
         </div>
@@ -371,13 +477,26 @@ function PlanResults({ result, onEdit }: { result: PlanResult; onEdit: () => voi
       <div className="smart-results-grid">
         <div className="smart-itinerary-column">
           <div className="smart-section-title"><div><span className="smart-kicker">DAY BY DAY</span><h3>A route through the good bits.</h3></div><span>{result.days.length} days · {result.days.reduce((total, day) => total + day.stops.length, 0)} stops</span></div>
-          {result.days.map((day) => (
+          {result.days.map((day, index) => {
+            const legs = day.stops.flatMap((stop) => stop.route_to_next?.encoded_polyline ? [stop.route_to_next.encoded_polyline] : []);
+            return (
             <article className="smart-day-card" key={day.day_number}>
               <div className="smart-day-header">
                 <span>DAY {String(day.day_number).padStart(2, "0")}</span>
                 <div><h4>{day.title}</h4><p>{dateRange(day.date, day.date)}</p></div>
               </div>
               {day.summary && <p className="smart-day-summary">{day.summary}</p>}
+              {legs.length > 0 && <div className="smart-day-summary">
+                <button className="button-quiet" type="button" aria-expanded={openMapDay === day.day_number}
+                  onClick={() => setOpenMapDay(openMapDay === day.day_number ? null : day.day_number)}>
+                  {openMapDay === day.day_number ? "Hide day map" : "Show day map"}
+                </button>
+                {openMapDay === day.day_number && <GoogleRouteMap encodedPolyline={legs.join("\n")} />}
+              </div>}
+              {result.budget_estimate.daily[index] && <p className="smart-day-summary">
+                {result.budget_estimate.daily[index].complete ? "Upper group estimate" : "Known upper group subtotal"}{" "}
+                {money(result.budget_estimate.daily[index].known_group.high, result.budget_estimate.currency)}
+              </p>}
               <div className="smart-stop-list">
                 {day.stops.map((stop, index) => (
                   <div className="smart-stop-wrap" key={stop.place_id}>
@@ -399,22 +518,15 @@ function PlanResults({ result, onEdit }: { result: PlanResult; onEdit: () => voi
                 ))}
               </div>
             </article>
-          ))}
+            );
+          })}
         </div>
 
         <aside className="smart-summary-column">
-          <div className="smart-arrival-panel">
-            <span className="smart-kicker">GETTING THERE</span>
-            <h3>{result.trip.origin}<br /><em>to {result.destination.name}</em></h3>
-            <div className="smart-arrival-metrics">
-              <div><strong>{distanceLabel(result.arrival_route.distance_meters)}</strong><small>DISTANCE</small></div>
-              <div><strong>{durationLabel(result.arrival_route.duration_seconds)}</strong><small>{routeLabel.toUpperCase()}</small></div>
-            </div>
-            {result.arrival_route.status === "external_map_only" && <p className="smart-route-fallback">Live route metrics are not enabled. The route opens directly in Google Maps.</p>}
-            <a className="smart-route-button" href={result.arrival_route.google_maps_url} target="_blank" rel="noreferrer">Open full route in Google Maps <span>↗</span></a>
-          </div>
+          <JourneyOverview journey={result.arrival_route} onRetry={onRetryJourney} status={journeyStatus} />
           <BudgetPanel budget={result.budget_estimate} />
-          <div className="smart-trust-note"><span>✓</span><div><strong>Real places, sensible routes.</strong><p>Venue suggestions come from Google Maps. Route metrics come from Google Routes when available. Itinerary logic and cost ranges are AI-generated planning estimates.</p></div></div>
+          {result.exclusions.length > 0 && <div className="smart-trust-note"><div><strong>Stops left out</strong><ul>{result.exclusions.map((stop) => <li key={stop.place_id}>{stop.name} · {stop.reason}</li>)}</ul></div></div>}
+          <div className="smart-trust-note"><span>✓</span><div><strong>Real places, sensible routes.</strong><p>Venue suggestions come from Google Maps. Route metrics come from Google Routes when available.</p></div></div>
         </aside>
       </div>
       <div className="smart-results-footer"><p>{result.notice}</p><button type="button" onClick={onEdit}>Plan another trip ↗</button></div>
@@ -453,27 +565,246 @@ export function SmartPlanner({ variant = "page" }: { variant?: "home" | "page" }
   const [travellers, setTravellers] = useState("2");
   const [pace, setPace] = useState("balanced");
   const [interests, setInterests] = useState<string[]>(["food", "culture", "nature"]);
+  const [additionalPreferences, setAdditionalPreferences] = useState("");
+  const [placeChoices, setPlaceChoices] = useState<Record<string, PlaceChoice>>({});
+  const [placeRuleQuery, setPlaceRuleQuery] = useState("");
+  const [placeRuleType, setPlaceRuleType] = useState<"required" | "excluded">("required");
   const [budget, setBudget] = useState("");
   const [currency, setCurrency] = useState("INR");
+  const [assumedRate, setAssumedRate] = useState("");
+  const [minimumReply, setMinimumReply] = useState<{ key: string; minimum?: JourneyMinimum; error?: string; fxUnavailable?: boolean } | null>(null);
+  const [minimumRetry, setMinimumRetry] = useState(0);
+  const [costs, setCosts] = useState<Record<string, string>>({});
+  const [rooms, setRooms] = useState("1");
+  const [intercityMode, setIntercityMode] = useState<IntercityMode | "">("");
+  const [intercityQuotes, setIntercityQuotes] = useState<Partial<Record<IntercityMode, JourneyQuote>>>({});
+  const [alternativeStay, setAlternativeStay] = useState("");
+  const [alternativeNight, setAlternativeNight] = useState("");
   const [travelMode, setTravelMode] = useState("drive");
   const [recommendations, setRecommendations] = useState<Recommendation[]>([]);
   const [recommendationNotice, setRecommendationNotice] = useState<string | null>(null);
   const [result, setResult] = useState<PlanResult | null>(null);
-  const [busy, setBusy] = useState<"recommend" | "plan" | null>(null);
+  const [editing, setEditing] = useState(true);
+  const [busy, setBusy] = useState<"recommend" | "plan" | "save" | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [savedTripId, setSavedTripId] = useState<string | null>(null);
+  const [savedTripNotice, setSavedTripNotice] = useState<string | null>(null);
+  const [loadingSavedTrip, setLoadingSavedTrip] = useState(false);
+  const [draftReady, setDraftReady] = useState(false);
+  const [journeyStatus, setJourneyStatus] = useState<string | null>(null);
+  const [tripJourneyPreview, setTripJourneyPreview] = useState<{ key: string; journey: IntercityJourney } | null>(null);
+  const [checkingPreview, setCheckingPreview] = useState(false);
+
+  useEffect(() => {
+    const tripId = new URLSearchParams(window.location.search).get("trip");
+    const controller = new AbortController();
+    const resolve = async (place_id: string) => {
+      const details = await fetch(`${API_BASE}/destinations/resolve`, {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ place_id }), signal: AbortSignal.any([controller.signal, AbortSignal.timeout(25_000)]),
+      });
+      const place = await readJson<{ display_name: string; formatted_address: string | null }>(details, "Could not resolve a saved location");
+      return { place_id, label: place.formatted_address || place.display_name };
+    };
+    if (!tripId) {
+      async function restoreDraft() {
+        try {
+          const mode = window.sessionStorage.getItem(INTERCITY_MODE_KEY);
+          if (isIntercityMode(mode)) setIntercityMode(mode);
+          const raw = window.sessionStorage.getItem(PLANNER_DRAFT_KEY);
+          if (!raw) return;
+          const draft = JSON.parse(raw) as Partial<PlannerDraft> | null;
+          if (!draft || typeof draft !== "object") return;
+          const textFields = [
+            [draft.startDate, setStartDate], [draft.endDate, setEndDate], [draft.travellers, setTravellers],
+            [draft.budget, setBudget], [draft.currency, setCurrency], [draft.assumedRate, setAssumedRate],
+            [draft.rooms, setRooms], [draft.alternativeStay, setAlternativeStay], [draft.alternativeNight, setAlternativeNight],
+          ] as const;
+          for (const [value, setter] of textFields) if (typeof value === "string") setter(value);
+          if (draft.pace && PACE_OPTIONS.some((option) => option.value === draft.pace)) setPace(draft.pace);
+          if (draft.travelMode && TRAVEL_MODES.some((option) => option.value === draft.travelMode)) setTravelMode(draft.travelMode);
+          if (draft.intercityMode && isIntercityMode(draft.intercityMode)) setIntercityMode(draft.intercityMode);
+          if (Array.isArray(draft.interests)) {
+            setInterests(INTEREST_OPTIONS.map(([id]) => id).filter((id) => draft.interests?.includes(id)));
+          }
+          if (typeof draft.additionalPreferences === "string") setAdditionalPreferences(draft.additionalPreferences.slice(0, 1500));
+          const storedChoices = Object.entries(draft.placeChoices ?? {});
+          setPlaceChoices(Object.fromEntries((["required", "excluded"] as const).flatMap((rule) =>
+            storedChoices.filter(([id, choice]) => id && choice?.rule === rule && typeof choice.label === "string").slice(0, 20),
+          )));
+          const costs = Object.fromEntries(COST_FIELDS.flatMap(([key]) => {
+            const value = draft.costs?.[key];
+            return typeof value === "string" ? [[key, value]] : [];
+          }));
+          setCosts(costs);
+          if (typeof draft.originText === "string") setOriginLabel(draft.originText);
+          if (typeof draft.destinationText === "string") setDestinationLabel(draft.destinationText);
+          const savedOrigin = typeof draft.originId === "string" && draft.originId ? resolve(draft.originId) : null;
+          const savedDestination = typeof draft.destinationId === "string" && draft.destinationId ? resolve(draft.destinationId) : null;
+          if (!savedOrigin && !savedDestination) return;
+          setLoadingSavedTrip(true);
+          const [from, to] = await Promise.allSettled([savedOrigin, savedDestination]);
+          if (controller.signal.aborted) return;
+          if (from.status === "fulfilled" && from.value) {
+            setOrigin(from.value);
+            setOriginLabel(from.value.label);
+          }
+          if (to.status === "fulfilled" && to.value) {
+            setDestination(to.value);
+            setDestinationLabel(to.value.label);
+          }
+          if (from.status === "fulfilled" && from.value && to.status === "fulfilled" && to.value) {
+            const validQuotes = INTERCITY_MODES.flatMap(({ value }) => {
+              const quote = draft.intercityQuotes?.[value];
+              return quote && typeof quote.low === "string" && typeof quote.typical === "string" && typeof quote.high === "string"
+                ? [[value, quote] as const] : [];
+            });
+            setIntercityQuotes(Object.fromEntries(validQuotes));
+          }
+          if (from.status === "rejected" || to.status === "rejected") setError("Select the unresolved location again to continue your saved brief.");
+        } catch {
+          // An unavailable or malformed browser draft must leave the form usable.
+        } finally {
+          if (!controller.signal.aborted) {
+            setDraftReady(true);
+            setLoadingSavedTrip(false);
+          }
+        }
+      }
+      void restoreDraft();
+      return () => controller.abort();
+    }
+    async function loadTrip() {
+      setLoadingSavedTrip(true);
+      try {
+        const token = window.localStorage.getItem(AUTH_TOKEN_KEY);
+        if (!token) throw new Error("Sign in from My Trips to load the saved journey.");
+        const response = await fetch(`${API_BASE}/trips/${encodeURIComponent(tripId!)}`, {
+          headers: { Authorization: `Bearer ${token}` },
+          signal: AbortSignal.any([controller.signal, AbortSignal.timeout(25_000)]),
+        });
+        const trip = await readJson<SavedTripBrief>(response, "Could not load the saved trip");
+        if (controller.signal.aborted) return;
+        setSavedTripId(tripId);
+        setDestinationLabel(trip.destination);
+        if (trip.start_date && trip.end_date) {
+          setStartDate(trip.start_date);
+          setEndDate(trip.end_date);
+        }
+        setTravellers(String(trip.traveller_count));
+        setPace(trip.pace || "balanced");
+        setInterests(trip.interests);
+        setBudget(trip.budget_total || "");
+        setCurrency(trip.budget_currency);
+        const saved = trip.journey;
+        if (!saved) {
+          setSavedTripNotice("Choose your starting point, destination and intercity mode to calculate this saved journey.");
+          return;
+        }
+        setIntercityMode(saved.intercity_mode);
+        setTravelMode(saved.travel_mode);
+        const [from, to] = await Promise.all([resolve(saved.origin_place_id), resolve(saved.destination_place_id)]);
+        if (controller.signal.aborted) return;
+        setOrigin(from);
+        setOriginLabel(from.label);
+        setDestination(to);
+        setDestinationLabel(to.label);
+        if (saved.quote_currency === trip.budget_currency) setIntercityQuotes(saved.intercity_by_mode);
+      } catch (cause) {
+        if (!controller.signal.aborted) setError(cause instanceof Error ? cause.message : "Could not load the saved journey.");
+      } finally {
+        if (!controller.signal.aborted) setLoadingSavedTrip(false);
+      }
+    }
+    void loadTrip();
+    return () => controller.abort();
+  }, []);
+
+  const budgetCurrency = currency.trim().toUpperCase();
+  const currencyValid = /^[A-Z]{3}$/.test(budgetCurrency);
+  const validBudget = /^(?:\d{1,12}(?:\.\d{1,2})?|\.\d{1,2})$/.test(budget.trim()) && Number(budget) > 0;
+  const originId = origin?.place_id;
+  const destinationId = destination?.place_id;
+  useEffect(() => {
+    if (!draftReady) return;
+    const draft = {
+      additionalPreferences,
+      placeChoices,
+      originId, destinationId, originText: originId ? undefined : originLabel, destinationText: destinationId ? undefined : destinationLabel,
+      startDate, endDate, travellers, pace, interests, budget, currency, assumedRate, travelMode, intercityMode,
+      costs, rooms, intercityQuotes, alternativeStay, alternativeNight,
+    } satisfies PlannerDraft;
+    try { window.sessionStorage.setItem(PLANNER_DRAFT_KEY, JSON.stringify(draft)); }
+    catch { /* Keep the current form usable if browser storage is full or unavailable. */ }
+  }, [draftReady, additionalPreferences, placeChoices, originId, destinationId, originLabel, destinationLabel, startDate, endDate, travellers,
+    pace, interests, budget, currency, assumedRate, travelMode, intercityMode, costs, rooms,
+    intercityQuotes, alternativeStay, alternativeNight]);
+  const journeyKey = originId && destinationId && intercityMode ? JSON.stringify([originId, destinationId, intercityMode]) : null;
+  const rate = budgetCurrency !== "INR" ? assumedRate : "";
+  const rateValid = !rate || (/^(?:\d{1,6}(?:\.\d{1,8})?|\.\d{1,8})$/.test(rate) && Number(rate) > 0);
+  const minimumKey = originId && destinationId && currencyValid && rateValid
+    ? JSON.stringify([originId, destinationId, budgetCurrency, rate, minimumRetry]) : null;
+  const currentReply = minimumReply?.key === minimumKey ? minimumReply : null;
+  const minimum = currentReply?.minimum;
+  const minimumLabel = minimum ? money(Number(minimum.minimum), minimum.currency) : "";
+  const budgetError = !validBudget
+    ? "Enter a total budget greater than zero with up to two decimal places."
+    : minimum && Number(budget) < Number(minimum.minimum)
+      ? minimum.journey === "same_state"
+        ? `Your minimum budget for this journey is ${minimumLabel}. Please enter ${minimumLabel} or more.`
+        : `Your minimum budget for ${minimum.journey} travel is ${minimumLabel}.`
+      : null;
+
+  useEffect(() => {
+    if (!minimumKey) return;
+    const controller = new AbortController();
+    const timer = window.setTimeout(async () => {
+      try {
+        const response = await fetch(`${API_BASE}/planner/budget-minimum`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Accept: "application/json" },
+          body: JSON.stringify({
+            origin_place_id: originId, destination_place_id: destinationId,
+            budget_currency: budgetCurrency, assumed_inr_rate: rate || null,
+          }),
+          signal: AbortSignal.any([controller.signal, AbortSignal.timeout(35_000)]),
+        });
+        if (controller.signal.aborted) return;
+        if (response.ok) {
+          const minimum = await response.json() as JourneyMinimum;
+          if (!controller.signal.aborted) setMinimumReply({ key: minimumKey, minimum });
+          return;
+        }
+        const payload = await response.json() as ApiPayloadError;
+        const detail = typeof payload.detail === "object" ? payload.detail : null;
+        if (!controller.signal.aborted) setMinimumReply({
+          key: minimumKey,
+          error: detail?.message || "Caravan could not verify the minimum budget.",
+          fxUnavailable: detail?.code === "journey_budget_fx_unavailable",
+        });
+      } catch {
+        if (!controller.signal.aborted) setMinimumReply({ key: minimumKey, error: "Caravan could not verify the minimum budget. Try again." });
+      }
+    }, 250);
+    return () => { window.clearTimeout(timer); controller.abort(); };
+  }, [minimumKey, originId, destinationId, budgetCurrency, rate]);
 
   function toggleInterest(id: string) {
     setInterests((current) => current.includes(id) ? current.filter((item) => item !== id) : [...current, id]);
   }
 
-  function validateBrief(): string | null {
+  function validateBrief(generating = false): string | null {
     if (!origin) return "Choose your starting point from the Google Maps suggestions.";
+    if (!intercityMode) return "Choose how you are travelling between cities.";
     if (!startDate || !endDate || endDate < startDate) return "Choose a valid start and end date.";
     if ((new Date(`${endDate}T00:00:00`).getTime() - new Date(`${startDate}T00:00:00`).getTime()) / 86_400_000 > 13) return "Caravan currently plans trips up to 14 days.";
     if (!interests.length) return "Choose at least one thing you enjoy doing.";
-    const amount = budget.trim() ? Number(budget) : null;
-    if (amount !== null && (!Number.isFinite(amount) || amount <= 0)) return "Enter a budget greater than zero, or leave it blank.";
-    if (!/^[A-Z]{3}$/.test(currency.trim().toUpperCase())) return "Use a three-letter currency code, such as INR or USD.";
+    if (!currencyValid) return "Use a three-letter currency code, such as INR or USD.";
+    if (generating || budget.trim()) {
+      if (generating && budgetError) return budgetError;
+      if (!validBudget) return "Enter a valid total budget.";
+    }
+    if (generating && !minimum) return "Caravan needs to verify the minimum budget for the selected journey.";
     return null;
   }
 
@@ -485,11 +816,13 @@ export function SmartPlanner({ variant = "page" }: { variant?: "home" | "page" }
     setError(null);
     setRecommendationNotice(null);
     setRecommendations([]);
+    if (destination) setIntercityQuotes({});
     setDestination(null);
     setDestinationLabel("");
     try {
       const response = await fetch(`${API_BASE}/planner/destinations`, {
         method: "POST",
+        signal: AbortSignal.timeout(90_000),
         headers: { "Content-Type": "application/json", Accept: "application/json" },
         body: JSON.stringify({
           origin_place_id: origin!.place_id,
@@ -502,6 +835,7 @@ export function SmartPlanner({ variant = "page" }: { variant?: "home" | "page" }
           budget_total: budget.trim() ? Number(budget) : null,
           budget_currency: currency.trim().toUpperCase(),
           travel_mode: travelMode,
+          intercity_mode: intercityMode,
         }),
       });
       const payload = await readJson<{ recommendations: Recommendation[]; notice: string }>(response, "Destination suggestions could not be generated");
@@ -517,32 +851,58 @@ export function SmartPlanner({ variant = "page" }: { variant?: "home" | "page" }
 
   async function generatePlan(event?: { preventDefault: () => void }) {
     event?.preventDefault();
-    const validation = validateBrief();
+    const validation = validateBrief(true);
     if (validation) { setError(validation); return; }
     if (!destination) { setError("Choose a destination from the Google Maps suggestions before building the itinerary."); return; }
+    if (alternativeStay.trim() && !alternativeNight) { setError("Enter the room rate for the approved stay alternative."); return; }
     setBusy("plan");
     setError(null);
-    setResult(null);
+    const costRanges = Object.fromEntries(Object.entries(costs)
+      .filter(([, value]) => value !== "")
+      .map(([key, value]) => [key, { low: value, typical: value, high: value }]));
     try {
       const response = await fetch(`${API_BASE}/planner/generate`, {
         method: "POST",
+        signal: AbortSignal.timeout(180_000),
         headers: { "Content-Type": "application/json", Accept: "application/json" },
         body: JSON.stringify({
           destination_place_id: destination.place_id,
+          extra_preferences: additionalPreferences,
+          must_visit_place_ids: Object.keys(placeChoices).filter((id) => placeChoices[id].rule === "required"),
+          excluded_place_ids: Object.keys(placeChoices).filter((id) => placeChoices[id].rule === "excluded"),
           destination_label: destination.label,
+          origin_place_id: origin!.place_id,
           origin: origin!.label,
           start_date: startDate,
           end_date: endDate,
           traveller_count: Number(travellers),
           pace,
           interests,
-          budget_total: budget.trim() ? Number(budget) : null,
-          budget_currency: currency.trim().toUpperCase(),
+          budget_total: budget,
+          budget_currency: budgetCurrency,
+          assumed_inr_rate: rate || null,
+          costs: {
+            ...costRanges,
+            room_count: Number(rooms),
+            intercity_by_mode: intercityQuotes,
+            lodging_alternatives: alternativeStay.trim() && alternativeNight
+              ? { [alternativeStay.trim()]: { low: alternativeNight, typical: alternativeNight, high: alternativeNight } } : {},
+          },
           travel_mode: travelMode,
+          intercity_mode: intercityMode,
         }),
       });
       const payload = await readJson<PlanResult>(response, "Your trip plan could not be generated");
+      if (payload.arrival_route?.mode !== intercityMode || payload.trip?.intercity_mode !== intercityMode) {
+        throw new Error("The server did not return the requested intercity mode. Your trip brief is still available.");
+      }
+      if (payload.budget_estimate.budget_fit === "provisional" && result?.budget_estimate.budget_fit === "within_budget") {
+        setError(`This change leaves costs unresolved for ${payload.budget_estimate.unresolved.join(", ")}. Your last plan is still available.`);
+        return;
+      }
       setResult(payload);
+      setJourneyStatus(null);
+      setEditing(false);
       setRecommendations([]);
       window.setTimeout(() => document.getElementById("smart-plan-results")?.scrollIntoView({ behavior: "smooth", block: "start" }), 80);
     } catch (cause) {
@@ -553,12 +913,86 @@ export function SmartPlanner({ variant = "page" }: { variant?: "home" | "page" }
   }
 
   function editBrief() {
-    setResult(null);
+    setEditing(true);
     setError(null);
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
 
-  const canBuild = Boolean(destination && origin && !busy);
+  function changeIntercityMode(value: string) {
+    if (!isIntercityMode(value)) return;
+    setIntercityMode(value);
+    setSavedTripNotice(null);
+    if (!savedTripId) {
+      try { window.sessionStorage.setItem(INTERCITY_MODE_KEY, value); } catch { /* The selection remains in the form. */ }
+    }
+  }
+
+  async function saveJourney() {
+    if (!savedTripId || !originId || !destinationId || !intercityMode || !currencyValid) return;
+    setBusy("save");
+    setError(null);
+    setSavedTripNotice(null);
+    try {
+      const token = window.localStorage.getItem(AUTH_TOKEN_KEY);
+      if (!token) throw new Error("Sign in from My Trips to save this journey.");
+      const response = await fetch(`${API_BASE}/trips/${encodeURIComponent(savedTripId)}`, {
+        method: "PATCH", headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+        signal: AbortSignal.timeout(35_000),
+        body: JSON.stringify({
+          journey: {
+            origin_place_id: originId, destination_place_id: destinationId, intercity_mode: intercityMode,
+            travel_mode: travelMode, quote_currency: budgetCurrency, intercity_by_mode: intercityQuotes,
+          } satisfies SavedJourney,
+        }),
+      });
+      await readJson<SavedTripBrief>(response, "Could not save the journey");
+      setSavedTripNotice("Journey choices saved to My Trips.");
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not save the journey.");
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function retryJourney() {
+    if (!result) return;
+    setJourneyStatus("Checking journey…");
+    try {
+      const arrival_route = await requestJourney(result.trip.origin_place_id, result.destination.place_id, result.trip.intercity_mode);
+      if (arrival_route.total_duration_seconds !== null && arrival_route.total_duration_seconds >= result.trip.days * 86400) {
+        throw new Error("The current journey estimate fills the selected dates. Edit the trip to allow more travel time.");
+      }
+      setResult((current) => current === result ? { ...result, arrival_route } : current);
+      setJourneyStatus(null);
+    } catch (cause) {
+      setJourneyStatus(cause instanceof Error ? cause.message : "The journey could not be recalculated.");
+    }
+  }
+
+  async function requestJourney(origin_place_id: string, destination_place_id: string, intercity_mode: IntercityMode) {
+    const response = await fetch(`${API_BASE}/planner/journey`, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      signal: AbortSignal.timeout(75_000),
+      body: JSON.stringify({ origin_place_id, destination_place_id, intercity_mode }),
+    });
+    return readJson<IntercityJourney>(response, "Could not recalculate the journey");
+  }
+
+  async function previewSavedJourney() {
+    if (!journeyKey || !originId || !destinationId || !intercityMode) return;
+    setCheckingPreview(true);
+    setError(null);
+    try {
+      const journey = await requestJourney(originId, destinationId, intercityMode);
+      setTripJourneyPreview({ key: journeyKey, journey });
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "The journey could not be recalculated.");
+    } finally {
+      setCheckingPreview(false);
+    }
+  }
+
+  const canBuild = Boolean(destination && origin && intercityMode && minimum && !budgetError && !busy && !loadingSavedTrip);
   const today = localDateOffset(0);
 
   return (
@@ -571,25 +1005,26 @@ export function SmartPlanner({ variant = "page" }: { variant?: "home" | "page" }
         <div className="smart-core-points"><span><i>01</i> Find the right place</span><span><i>02</i> Map each day</span><span><i>03</i> Know the likely spend</span></div>
       </div>
 
-      {!result && (
+      {editing && (
         <div className="smart-planner-card">
           <div className="smart-planner-card-top">
             <div><span className="smart-kicker">YOUR TRIP BRIEF</span><h2>Where do we start?</h2></div>
             <span className="smart-step-count">01 <i>/</i> 03</span>
           </div>
           <div className="smart-mode-switch" role="group" aria-label="Destination choice">
-            <button type="button" className={!discoveryMode ? "is-active" : ""} onClick={() => { setDiscoveryMode(false); setRecommendations([]); setDestination(null); setError(null); }}>I know where I’m going</button>
-            <button type="button" className={discoveryMode ? "is-active" : ""} onClick={() => { setDiscoveryMode(true); setDestination(null); setDestinationLabel(""); setError(null); }}>Help me choose somewhere</button>
+            <button type="button" className={!discoveryMode ? "is-active" : ""} onClick={() => setDiscoveryMode(false)}>I know where I’m going</button>
+            <button type="button" className={discoveryMode ? "is-active" : ""} onClick={() => { setDiscoveryMode(true); setError(null); }}>Help me choose somewhere</button>
           </div>
 
           <form className="smart-planner-form" onSubmit={discoveryMode ? findDestinations : generatePlan}>
+            <fieldset disabled={loadingSavedTrip} style={{ display: "contents" }}>
             <div className="smart-place-grid">
               <PlacePicker
                 label="Starting from"
                 value={originLabel}
                 placeholder="Your city, town or current stop"
                 selected={origin}
-                onValueChange={(value) => { setOriginLabel(value); setOrigin(null); }}
+                onValueChange={(value) => { setOriginLabel(value); if (origin) setIntercityQuotes({}); setOrigin(null); }}
                 onSelect={setOrigin}
               />
               {!discoveryMode ? (
@@ -598,7 +1033,7 @@ export function SmartPlanner({ variant = "page" }: { variant?: "home" | "page" }
                   value={destinationLabel}
                   placeholder="Search a destination"
                   selected={destination}
-                  onValueChange={(value) => { setDestinationLabel(value); setDestination(null); }}
+                  onValueChange={(value) => { setDestinationLabel(value); if (destination) setIntercityQuotes({}); setDestination(null); }}
                   onSelect={setDestination}
                 />
               ) : (
@@ -615,10 +1050,83 @@ export function SmartPlanner({ variant = "page" }: { variant?: "home" | "page" }
             </div>
 
             <div className="smart-trip-grid smart-secondary-fields">
+              <label className="smart-form-field"><span>Travelling by</span>
+                <select required value={intercityMode} onChange={(event) => changeIntercityMode(event.target.value)}>
+                  <option value="" disabled hidden>Select intercity mode</option>
+                  {INTERCITY_MODES.map((mode) => <option key={mode.value} value={mode.value}>{mode.label}</option>)}
+                </select>
+              </label>
               <label className="smart-form-field"><span>Your pace</span><select value={pace} onChange={(event) => setPace(event.target.value)}>{PACE_OPTIONS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}</select></label>
-              <div className="smart-form-field smart-budget-input"><label htmlFor="smart-budget">Your total budget <small>optional</small></label><div><input id="smart-budget" type="number" min="1" step="1" value={budget} onChange={(event) => setBudget(event.target.value)} placeholder="e.g. 30000" /><input aria-label="Budget currency" value={currency} maxLength={3} onChange={(event) => setCurrency(event.target.value.toUpperCase())} /></div></div>
+              <div className="smart-form-field smart-budget-input">
+                <label htmlFor="smart-budget">Your total budget</label>
+                <div><input id="smart-budget" type="number" min="0.01" step="0.01" value={budget} onChange={(event) => setBudget(event.target.value)} placeholder="e.g. 30000" aria-describedby="smart-budget-minimum" aria-invalid={Boolean(destination && budgetError)} /><input aria-label="Budget currency" value={currency} maxLength={3} onChange={(event) => { setCurrency(event.target.value.toUpperCase()); setIntercityQuotes({}); }} /></div>
+                <small id="smart-budget-minimum" aria-live="polite">
+                  {minimum ? `Minimum required budget: ${minimumLabel}` : minimumKey && !currentReply ? "Checking the minimum budget…" : null}
+                </small>
+                {destination && (budgetError || currentReply?.error || !rateValid || !currencyValid) && <small className="smart-planner-error" role="alert">
+                  {currentReply?.error || (!currencyValid ? "Use a three-letter currency code." : !rateValid ? "Enter a positive exchange rate with up to eight decimal places." : budgetError)}
+                </small>}
+                {currentReply?.error && !currentReply.fxUnavailable && <button type="button" className="button-quiet" onClick={() => setMinimumRetry((count) => count + 1)}>Check again</button>}
+                {budgetCurrency !== "INR" && (currentReply?.fxUnavailable || assumedRate) && <label className="smart-form-field">
+                  <span>{budgetCurrency} per 1 INR</span>
+                  <input aria-label={`Assumed ${budgetCurrency} per 1 INR`} type="number" min="0.00000001" step="any" value={assumedRate} onChange={(event) => setAssumedRate(event.target.value)} />
+                </label>}
+              </div>
             </div>
 
+            {(!discoveryMode || destination) && <details>
+              <summary>Cost estimates and existing bookings</summary>
+              <p className="smart-provider-note">Enter prices you can verify or upper estimates you are comfortable using in {budgetCurrency}. Include existing bookings once. Use 0 only when there is no charge. Missing costs can leave your plan provisional.</p>
+              <div className="smart-trip-grid">
+                {COST_FIELDS.map(([key, label]) => <label key={key} className="smart-form-field">
+                  <span>{label}</span>
+                  <input type="number" inputMode="decimal" min="0" max="9999999999.99" step="0.01" value={costs[key] ?? ""} onChange={(event) => setCosts((current) => ({ ...current, [key]: event.target.value }))} />
+                </label>)}
+                <label className="smart-form-field"><span>Rooms</span><input type="number" min="1" max="20" step="1" value={rooms} onChange={(event) => setRooms(event.target.value)} required /></label>
+              </div>
+              <p className="smart-provider-note">Enter a whole-group round-trip amount for each mode you want to compare. Include your booking once in the amount for its mode. Changing modes uses that mode’s amount.</p>
+              <div className="smart-trip-grid">
+                {INTERCITY_MODES.map(({ value }) => <label key={value} className="smart-form-field">
+                  <span>Round-trip {value} cost</span>
+                  <input type="number" min="0" max="9999999999.99" step="0.01" value={intercityQuotes[value]?.typical ?? ""} onChange={(event) => {
+                    const amount = event.target.value;
+                    setIntercityQuotes((current) => {
+                      const next = { ...current };
+                      if (amount === "") delete next[value];
+                      else next[value] = { low: amount, typical: amount, high: amount };
+                      return next;
+                    });
+                  }} />
+                </label>)}
+                <label className="smart-form-field"><span>Approved alternative stay</span><input value={alternativeStay} maxLength={100} onChange={(event) => setAlternativeStay(event.target.value)} /></label>
+                {alternativeStay.trim() && <label className="smart-form-field"><span>Alternative room rate per night</span><input type="number" min="0" max="9999999999.99" step="0.01" value={alternativeNight} onChange={(event) => setAlternativeNight(event.target.value)} required /></label>}
+              </div>
+            </details>}
+
+            <details>
+              <summary>Visit choices and traveller needs</summary>
+              <label className="smart-form-field"><span>Group, dietary, or accessibility preferences</span>
+                <textarea value={additionalPreferences} maxLength={1500} onChange={(event) => setAdditionalPreferences(event.target.value)} />
+              </label>
+              <p className="smart-provider-note">Confirm dietary and accessibility needs directly with each venue.</p>
+              <label className="smart-form-field"><span>Place choice</span><select value={placeRuleType} onChange={(event) => setPlaceRuleType(event.target.value === "excluded" ? "excluded" : "required")}><option value="required">Must visit</option><option value="excluded">Leave out</option></select></label>
+              <PlacePicker label="Find a place for this choice" value={placeRuleQuery} placeholder="Search for a venue" selected={null}
+                onValueChange={setPlaceRuleQuery} onSelect={(place) => {
+                  if (!place) return;
+                  setPlaceRuleQuery("");
+                  if (placeChoices[place.place_id]?.rule !== placeRuleType && Object.values(placeChoices).filter((choice) => choice.rule === placeRuleType).length >= 20) {
+                    setError("You can select up to 20 places for each choice.");
+                    return;
+                  }
+                  setError(null);
+                  setPlaceChoices((current) => ({ ...current, [place.place_id]: { rule: placeRuleType, label: place.label } }));
+                }} />
+              <ul>{Object.entries(placeChoices).map(([id, { rule, label }]) => (
+                <li key={id}>{rule === "required" ? "Must visit" : "Leave out"} · {label}{" "}
+                  <button type="button" className="button-quiet" aria-label={`Remove ${label} choice`} onClick={() => setPlaceChoices((current) => Object.fromEntries(Object.entries(current).filter(([placeId]) => placeId !== id)))}>Remove</button>
+                </li>
+              ))}</ul>
+            </details>
             <fieldset className="smart-interest-fieldset">
               <legend>What are you into?</legend>
               <p>Pick a few. We’ll shape the days around them.</p>
@@ -633,14 +1141,21 @@ export function SmartPlanner({ variant = "page" }: { variant?: "home" | "page" }
             </fieldset>
 
             {error && <p className="smart-planner-error" role="alert">{error}</p>}
+            {loadingSavedTrip && <p className="smart-provider-note" role="status">Loading saved journey…</p>}
+            {savedTripNotice && <p className="smart-provider-note" role="status">{savedTripNotice}</p>}
             <div className="smart-form-footer">
               <div><span>✳</span><p>No account needed. Your plan is generated on request — not a static demo.</p></div>
-              <button type="submit" className="smart-submit-button" disabled={busy !== null}>
+              {result && <button type="button" className="button-quiet" disabled={Boolean(busy)} onClick={() => setEditing(false)}>Return to previous plan</button>}
+              {savedTripId && <button type="button" className="button-quiet" disabled={Boolean(busy || !intercityMode || !originId || !destinationId || !currencyValid)} onClick={() => void saveJourney()}>{busy === "save" ? "Saving journey…" : "Save journey"}</button>}
+              {savedTripId && <button type="button" className="button-quiet" disabled={Boolean(busy || checkingPreview || !journeyKey)} onClick={() => void previewSavedJourney()}>{checkingPreview ? "Checking journey…" : "Check journey"}</button>}
+              <button type="submit" className="smart-submit-button" disabled={busy !== null || !intercityMode || (!discoveryMode && !canBuild)}>
                 {busy === "recommend" ? "Finding destination ideas…" : busy === "plan" ? "Building your itinerary…" : discoveryMode ? "Find destinations" : "Build my trip plan"}
                 <span aria-hidden="true">↗</span>
               </button>
             </div>
+            </fieldset>
           </form>
+          {tripJourneyPreview && tripJourneyPreview.key === journeyKey && <JourneyOverview journey={tripJourneyPreview.journey} onRetry={() => void previewSavedJourney()} status={checkingPreview ? "Checking journey…" : null} />}
 
           {recommendations.length > 0 && (
             <div className="smart-recommendations">
@@ -655,27 +1170,27 @@ export function SmartPlanner({ variant = "page" }: { variant?: "home" | "page" }
                       <h4>{item.name}</h4>
                       <p>{item.why}</p>
                       <div className="smart-recommendation-route">
-                        <span>{item.arrival_route.status === "computed"
+                        <span>{intercityMode === "road" && item.arrival_route.status === "computed"
                           ? `${distanceLabel(item.arrival_route.distance_meters)} · ${durationLabel(item.arrival_route.duration_seconds)}`
-                          : "Route details in Google Maps"}</span>
-                        <a href={item.arrival_route.google_maps_url} target="_blank" rel="noreferrer" onClick={(event) => event.stopPropagation()}>Route ↗</a>
+                          : intercityMode === "road" && item.arrival_route.google_maps_url ? "Route details in Google Maps" : "Journey estimate after selection"}</span>
+                        {intercityMode === "road" && item.arrival_route.google_maps_url && <a href={item.arrival_route.google_maps_url} target="_blank" rel="noreferrer" onClick={(event) => event.stopPropagation()}>Route ↗</a>}
                       </div>
                       <span className="smart-best-for">GOOD FOR · {item.best_for}</span>
-                      <button type="button" onClick={() => { setDestination({ place_id: item.place_id, label: item.name }); setDestinationLabel(item.name); setError(null); }}>
+                      <button type="button" onClick={() => { if (destinationId && destinationId !== item.place_id) setIntercityQuotes({}); setDestination({ place_id: item.place_id, label: item.name }); setDestinationLabel(item.name); setError(null); }}>
                         {active ? "Selected" : "Plan this destination"} <span>↗</span>
                       </button>
                     </article>
                   );
                 })}
               </div>
-              {recommendationNotice && <p className="smart-provider-note">{recommendationNotice} Route distances and durations are shown for your selected travel mode when Google Routes is available.</p>}
+              {recommendationNotice && <p className="smart-provider-note">{recommendationNotice}</p>}
               {destination && <button type="button" className="smart-build-recommendation" onClick={() => void generatePlan()} disabled={!canBuild}>Build the itinerary for {destination.label} ↗</button>}
             </div>
           )}
         </div>
       )}
 
-      {result && <div id="smart-plan-results"><PlanResults result={result} onEdit={editBrief} /></div>}
+      {result && !editing && <div id="smart-plan-results"><PlanResults result={result} onEdit={editBrief} onRetryJourney={() => void retryJourney()} journeyStatus={journeyStatus} /></div>}
     </section>
   );
 }

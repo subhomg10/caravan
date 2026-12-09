@@ -5,14 +5,11 @@ import { useEffect, useState } from "react";
 type Status = "checking" | "online" | "offline";
 
 export function BackendStatus() {
-  const [status, setStatus] = useState<Status>("checking");
+  const [status, setStatus] = useState<Status>(process.env.NEXT_PUBLIC_API_BASE_URL ? "checking" : "offline");
 
   useEffect(() => {
     const baseUrl = process.env.NEXT_PUBLIC_API_BASE_URL;
-    if (!baseUrl) {
-      setStatus("offline");
-      return;
-    }
+    if (!baseUrl) return;
 
     const controller = new AbortController();
     const timeout = window.setTimeout(() => controller.abort(), 3500);

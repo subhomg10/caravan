@@ -1,7 +1,9 @@
+import { journeyDistance, journeyDuration, journeyMode, type IntercityJourney } from "@/lib/intercity-journey";
+
 export type PdfTrip = {
   destination: { name: string; address: string | null };
   trip: { origin: string; start_date: string; end_date: string; days: number; traveller_count: number; pace: string; interests: string[]; travel_mode: string; budget_target: string | null };
-  arrival_route: { distance_meters: number | null; duration_seconds: number | null; status: string; google_maps_url: string };
+  arrival_route: IntercityJourney;
   days: {
     day_number: number;
     date: string;
@@ -21,9 +23,14 @@ export type PdfTrip = {
   budget_estimate: {
     currency: string;
     traveller_count: number;
-    per_person: { low: number; typical: number; high: number };
-    group: { low: number; typical: number; high: number };
-    breakdown: { category: string; group: { low: number; typical: number; high: number } }[];
+    per_person: { low: number; typical: number; high: number } | null;
+    group: { low: number; typical: number; high: number } | null;
+    known_group: { low: number; typical: number; high: number };
+    breakdown: { category: string; group: { low: number; typical: number; high: number } | null }[];
+    unresolved: string[];
+    emergency_reserve: number;
+    planned_spend_limit: number;
+    discretionary_balance: number | null;
     assumptions: string[];
     estimate_note: string;
   };
@@ -79,7 +86,7 @@ function formatDate(value: string): string {
 
 function formatMoney(value: number, currency: string): string {
   try {
-    return new Intl.NumberFormat("en-IN", { style: "currency", currency, maximumFractionDigits: 0 }).format(value);
+    return new Intl.NumberFormat("en-IN", { style: "currency", currency, minimumFractionDigits: 0, maximumFractionDigits: 2 }).format(value);
   } catch {
     return `${currency} ${Math.round(value).toLocaleString("en-IN")}`;
   }
@@ -160,10 +167,19 @@ export function downloadTripPdf(trip: PdfTrip): void {
   line(`Travel style: ${ascii(trip.trip.pace)} pace / ${ascii(trip.trip.travel_mode)} / ${trip.trip.days} days`);
   line(`Interests: ${trip.trip.interests.join(", ") || "Not specified"}`);
 
-  section("Getting there");
-  line(`Distance: ${distance(trip.arrival_route.distance_meters)}     Estimated travel time: ${duration(trip.arrival_route.duration_seconds)}`);
-  if (trip.arrival_route.status === "external_map_only") line("Live route metrics were not available. Open the route link in Google Maps for current directions.", 9, false, "0.42 0.41 0.38");
-  if (trip.arrival_route.google_maps_url) line(`Google Maps: ${trip.arrival_route.google_maps_url}`, 8, false, "0.25 0.34 0.42");
+  section("Journey overview");
+  const journey = trip.arrival_route;
+  const mode = journeyMode(journey.mode);
+  const estimated = journey.status === "estimated";
+  line(`${journey.origin} to ${journey.destination} / ${mode.label}`);
+  line(`${mode.distance}: ${journeyDistance(journey.distance_meters, estimated)} / ${mode.duration}: ${journeyDuration(journey.duration_seconds, estimated)}`);
+  if (journey.origin_hub && journey.destination_hub) line(`${journey.origin_hub} to ${journey.destination_hub}`);
+  if (journey.mode === "flight" && journey.total_duration_seconds !== null) {
+    line(`Check-in buffer ${journeyDuration(journey.check_in_seconds)} / Airport transfers ${journeyDuration(journey.transfer_seconds)}`);
+    line(`Estimated total journey time: ${journeyDuration(journey.total_duration_seconds, true)}`);
+  }
+  line(journey.message, 9, false, "0.42 0.41 0.38");
+  if (journey.google_maps_url) line(`Google Maps: ${journey.google_maps_url}`, 8, false, "0.25 0.34 0.42");
 
   section("Your day-by-day itinerary");
   for (const day of trip.days) {
@@ -182,10 +198,20 @@ export function downloadTripPdf(trip: PdfTrip): void {
 
   section("Budget estimate");
   const budget = trip.budget_estimate;
-  line(`Group estimate: ${formatMoney(budget.group.low, budget.currency)} - ${formatMoney(budget.group.high, budget.currency)}`, 13, true, "0.08 0.08 0.07");
-  line(`Typical group spend: ${formatMoney(budget.group.typical, budget.currency)}   /   Typical per person: ${formatMoney(budget.per_person.typical, budget.currency)}`, 9, false, "0.42 0.41 0.38");
+  const money = (amount: number) => formatMoney(amount, budget.currency);
+  line(`${budget.group ? "Estimated group range" : "Provisional plan, known subtotal"}: ${money(budget.known_group.low)} - ${money(budget.known_group.high)}`, 13, true, "0.08 0.08 0.07");
+  if (budget.group && budget.per_person) {
+    line(`Typical group spend: ${money(budget.group.typical)} / Typical per person: ${money(budget.per_person.typical)}`, 9, false, "0.42 0.41 0.38");
+  } else {
+    line(`Costs to verify: ${budget.unresolved.join(", ")}`, 9, false, "0.42 0.41 0.38");
+  }
+  line(`Protected reserve: ${money(budget.emergency_reserve)} / Spending limit: ${money(budget.planned_spend_limit)}`, 9, false, "0.42 0.41 0.38");
+  if (budget.discretionary_balance !== null) {
+    line(`Remaining after upper estimates: ${money(budget.discretionary_balance)}`, 9, false, "0.42 0.41 0.38");
+  }
   for (const item of budget.breakdown) {
-    line(`${item.category}: ${formatMoney(item.group.low, budget.currency)} - ${formatMoney(item.group.high, budget.currency)} (typical ${formatMoney(item.group.typical, budget.currency)})`, 9, false, "0.20 0.20 0.19", 8, 5);
+    const range = item.group ? `${money(item.group.low)} - ${money(item.group.high)} (typical ${money(item.group.typical)})` : "Cost unresolved";
+    line(`${item.category}: ${range}`, 9, false, "0.20 0.20 0.19", 8, 5);
   }
   if (budget.assumptions.length) {
     section("Assumptions to keep in mind");

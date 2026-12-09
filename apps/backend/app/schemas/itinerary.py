@@ -23,6 +23,7 @@ class StopCreate(BaseModel):
     duration_minutes: int | None = Field(default=None, ge=5, le=1440)
     priority: StopPriority = "preferred"
     user_notes: str | None = Field(default=None, max_length=3000)
+    estimated_cost: Decimal | None = Field(default=None, ge=0, max_digits=10, decimal_places=2)
 
     @field_validator("name")
     @classmethod
@@ -41,6 +42,7 @@ class StopUpdate(BaseModel):
     completed: bool | None = None
     is_locked: bool | None = None
     day_number: int | None = Field(default=None, ge=1, le=31)
+    estimated_cost: Decimal | None = Field(default=None, ge=0, max_digits=10, decimal_places=2)
 
 
 class DayUpdate(BaseModel):

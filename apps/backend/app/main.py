@@ -11,6 +11,9 @@ from app.routers import assistant, auth, destinations, finance, health, itinerar
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
 logger = logging.getLogger("caravan.api")
+# Several providers authenticate in query parameters. HTTPX's request summaries
+# include the full URL, so only the application and provider error codes are logged.
+logging.getLogger("httpx").setLevel(logging.WARNING)
 
 app = FastAPI(
     title=settings.app_name,
@@ -37,8 +40,8 @@ async def request_context(request: Request, call_next):
     started = time.perf_counter()
     try:
         response = await call_next(request)
-    except Exception:
-        logger.exception("Unhandled request error request_id=%s path=%s", request_id, request.url.path)
+    except Exception as error:
+        logger.error("Unhandled request error request_id=%s path=%s error_type=%s", request_id, request.url.path, type(error).__name__)
         response = JSONResponse(status_code=500, content={"detail": "An unexpected server error occurred.", "request_id": request_id})
     elapsed_ms = (time.perf_counter() - started) * 1000
     response.headers["X-Request-ID"] = request_id
@@ -46,7 +49,9 @@ async def request_context(request: Request, call_next):
     response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
     response.headers["X-Frame-Options"] = "DENY"
     response.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
-    if request.url.path.startswith((f"{settings.api_v1_prefix}/destinations", f"{settings.api_v1_prefix}/places", f"{settings.api_v1_prefix}/local", f"{settings.api_v1_prefix}/trips", f"{settings.api_v1_prefix}/auth")):
+    if request.url.path.startswith(tuple(
+        f"{settings.api_v1_prefix}/{route}" for route in ("destinations", "places", "local", "trips", "auth", "planner", "assistant")
+    )):
         response.headers["Cache-Control"] = "no-store"
     logger.info("request_id=%s method=%s path=%s status=%s elapsed_ms=%.1f", request_id, request.method, request.url.path, response.status_code, elapsed_ms)
     return response

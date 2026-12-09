@@ -1,5 +1,6 @@
 "use client";
 
+import { afterBrowserPaint } from "@/lib/after-browser-paint";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 
@@ -100,10 +101,10 @@ export function LocalPlaces({ citySlug }: { citySlug?: string }) {
     }
   }, [router]);
 
-  useEffect(() => {
+  useEffect(() => afterBrowserPaint(() => {
     if (!citySlug) return;
     void resolveCity(readableCitySlug(citySlug), false);
-  }, [citySlug, resolveCity]);
+  }), [citySlug, resolveCity]);
 
   useEffect(() => {
     if (!city) return;
@@ -135,7 +136,7 @@ export function LocalPlaces({ citySlug }: { citySlug?: string }) {
     return () => controller.abort();
   }, [city, category, radius]);
 
-  useEffect(() => {
+  useEffect(() => afterBrowserPaint(() => {
     if (!city) { setCultureNotes(null); return; }
     const controller = new AbortController();
     setCultureBusy(true);
@@ -151,7 +152,7 @@ export function LocalPlaces({ citySlug }: { citySlug?: string }) {
       })
       .finally(() => { if (!controller.signal.aborted) setCultureBusy(false); });
     return () => controller.abort();
-  }, [city]);
+  }), [city]);
 
   const activeCategory = useMemo(() => categories.find((item) => item.id === category), [categories, category]);
 
@@ -212,7 +213,7 @@ export function LocalPlaces({ citySlug }: { citySlug?: string }) {
             )}
             {!cultureBusy && !cultureNotes && <p className="local-culture-loading">Culture and food notes are temporarily unavailable. Nearby places are still ready to explore.</p>}
           </section>
-          <div className="local-results-heading"><div><span className="eyebrow">WHAT'S AROUND HERE</span><h3>Take the <em>less obvious</em> route.</h3></div><label className="local-radius">SEARCH RADIUS <select value={radius} onChange={(event) => setRadius(Number(event.target.value))}><option value={2000}>2 km</option><option value={5000}>5 km</option><option value={10000}>10 km</option><option value={20000}>20 km</option></select></label></div>
+          <div className="local-results-heading"><div><span className="eyebrow">WHAT&apos;S AROUND HERE</span><h3>Take the <em>less obvious</em> route.</h3></div><label className="local-radius">SEARCH RADIUS <select value={radius} onChange={(event) => setRadius(Number(event.target.value))}><option value={2000}>2 km</option><option value={5000}>5 km</option><option value={10000}>10 km</option><option value={20000}>20 km</option></select></label></div>
           <div className="local-category-tabs" role="group" aria-label="Local place categories">
             {categories.map((item) => <button type="button" key={item.id} className={category === item.id ? "is-active" : ""} onClick={() => setCategory(item.id)} aria-pressed={category === item.id}><span>{item.icon}</span>{item.label}</button>)}
           </div>

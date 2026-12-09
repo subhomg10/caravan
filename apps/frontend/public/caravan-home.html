@@ -1255,6 +1255,22 @@
         ? window.CARAVAN_SERVICES_CONFIG
         : [];
 
+      function showStaticJourney() {
+        document.body.classList.remove('intro-locked');
+        document.getElementById('intro-overlay').style.display = 'none';
+        document.getElementById('journey-canvas-wrap').style.display = 'none';
+        document.getElementById('webgl-fallback').style.display = 'block';
+        document.getElementById('replay-intro-btn').style.display = 'none';
+        document.getElementById('route-rail').querySelectorAll('button').forEach((button) => {
+          button.addEventListener('click', () => document.getElementById(button.dataset.target)?.scrollIntoView());
+        });
+      }
+
+      renderServiceCardsAndRail();
+      if (!window.THREE || !window.gsap || !window.ScrollTrigger) {
+        showStaticJourney();
+        return;
+      }
       const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
       gsap.registerPlugin(ScrollTrigger);
 
@@ -3011,11 +3027,14 @@
       /* =====================================================================
          4. BOOTSTRAP ON LOAD
       ===================================================================== */
-      renderServiceCardsAndRail();
-
       window.addEventListener('load', () => {
-        JourneyEngine.init();
-        IntroEngine.init();
+        try {
+          JourneyEngine.init();
+          IntroEngine.init();
+        } catch {
+          showStaticJourney();
+          return;
+        }
 
         if (document.fonts && document.fonts.ready) {
           document.fonts.ready.then(() => {

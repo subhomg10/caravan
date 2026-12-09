@@ -1,5 +1,6 @@
 "use client";
 
+import { afterBrowserPaint } from "@/lib/after-browser-paint";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -43,7 +44,7 @@ export function CaravanHome() {
   const router = useRouter();
   const [introVisible, setIntroVisible] = useState(true);
 
-  useEffect(() => {
+  useEffect(() => afterBrowserPaint(() => {
     try {
       if (window.sessionStorage.getItem("caravan_departure_intro_v2") === "yes") {
         setIntroVisible(false);
@@ -56,7 +57,7 @@ export function CaravanHome() {
       try { window.sessionStorage.setItem("caravan_departure_intro_v2", "yes"); } catch { /* storage can be disabled */ }
     }, 1750);
     return () => window.clearTimeout(timer);
-  }, []);
+  }), []);
 
   const dismissIntro = () => {
     setIntroVisible(false);
@@ -80,7 +81,7 @@ export function CaravanHome() {
             <div className="hero-photo-main" role="img" aria-label="A winding mountain road through dramatic Himalayan scenery" />
             <div className="hero-photo-inset" role="img" aria-label="A quiet scenic landscape" />
             <div className="hero-photo-index"><span>FIELD FRAME / 01</span><strong>THE ROAD IS PART<br />OF THE REASON.</strong><i>CARAVAN / JOURNAL</i></div>
-            <div className="hero-coordinate">26°43' N&nbsp; 88°25' E <span>—&nbsp; A PLACE TO BEGIN</span></div>
+            <div className="hero-coordinate">26°43&apos; N&nbsp; 88°25&apos; E <span>—&nbsp; A PLACE TO BEGIN</span></div>
             <svg className="hero-route-line" viewBox="0 0 500 340" fill="none" aria-hidden="true"><path d="M16 314C76 279 58 228 136 216s93-91 168-69 110 10 177-126" stroke="currentColor" strokeWidth="1.4" strokeDasharray="4 8"/><circle cx="16" cy="314" r="5" fill="currentColor"/><circle cx="481" cy="21" r="5" fill="currentColor"/></svg>
           </div>
           <div className="home-hero-bottom-note"><span>LESS FIGURING OUT. MORE FINDING YOUR WAY.</span><span>SCROLL TO EXPLORE <i>↓</i></span></div>

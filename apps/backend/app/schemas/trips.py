@@ -4,6 +4,8 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from app.schemas.planner import CostRange, JourneyRequest, IntercityMode, TravelMode
+
 
 TripPace = Literal["relaxed", "balanced", "packed"]
 TripInterest = Literal[
@@ -22,6 +24,12 @@ TripInterest = Literal[
 TripStatus = Literal["draft", "planned", "completed", "cancelled"]
 
 
+class SavedJourney(JourneyRequest):
+    travel_mode: TravelMode = "drive"
+    quote_currency: str = Field(pattern=r"^[A-Z]{3}$")
+    intercity_by_mode: dict[IntercityMode, CostRange] = Field(default_factory=dict, max_length=3)
+
+
 class TripCreate(BaseModel):
     title: str | None = Field(default=None, max_length=160)
     destination: str = Field(min_length=2, max_length=180)
@@ -33,6 +41,7 @@ class TripCreate(BaseModel):
     budget_total: Decimal | None = Field(default=None, gt=0, max_digits=12, decimal_places=2)
     budget_currency: str = Field(default="USD", min_length=3, max_length=3, pattern=r"(?i)^[A-Z]{3}$")
     notes: str | None = Field(default=None, max_length=3000)
+    journey: SavedJourney | None = None
 
     @field_validator("title")
     @classmethod
@@ -91,6 +100,7 @@ class TripUpdate(BaseModel):
     budget_currency: str | None = Field(default=None, min_length=3, max_length=3, pattern=r"(?i)^[A-Z]{3}$")
     notes: str | None = Field(default=None, max_length=3000)
     status: TripStatus | None = None
+    journey: SavedJourney | None = None
 
     @field_validator("title", "destination")
     @classmethod
@@ -135,6 +145,7 @@ class TripResponse(BaseModel):
     budget_total: Decimal | None
     budget_currency: str
     notes: str | None
+    journey: SavedJourney | None = None
     revision: int
     created_at: datetime
     updated_at: datetime

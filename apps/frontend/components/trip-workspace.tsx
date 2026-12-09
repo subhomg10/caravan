@@ -1,5 +1,6 @@
 "use client";
 
+import { afterBrowserPaint } from "@/lib/after-browser-paint";
 import Link from "next/link";
 import { FormEvent, useEffect, useState } from "react";
 import { API_BASE, AUTH_TOKEN_KEY, getApiError } from "@/lib/caravan-api";
@@ -109,7 +110,7 @@ export function TripWorkspace({ mode }: { mode: WorkspaceMode }) {
   const [formError, setFormError] = useState<string | null>(null);
   const [createdTrip, setCreatedTrip] = useState<Trip | null>(null);
 
-  useEffect(() => {
+  useEffect(() => afterBrowserPaint(() => {
     let active = true;
     const storedToken = window.localStorage.getItem(AUTH_TOKEN_KEY);
     if (!storedToken) {
@@ -142,9 +143,9 @@ export function TripWorkspace({ mode }: { mode: WorkspaceMode }) {
     });
 
     return () => { active = false; };
-  }, []);
+  }), []);
 
-  useEffect(() => {
+  useEffect(() => afterBrowserPaint(() => {
     if (mode !== "list" || !token) return;
     let active = true;
     setTripsBusy(true);
@@ -163,7 +164,7 @@ export function TripWorkspace({ mode }: { mode: WorkspaceMode }) {
       if (active) setTripsBusy(false);
     });
     return () => { active = false; };
-  }, [mode, token]);
+  }), [mode, token]);
 
   async function submitAuth(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();

@@ -1,5 +1,6 @@
 "use client";
 
+import { afterBrowserPaint } from "@/lib/after-browser-paint";
 import { FormEvent, useEffect, useRef, useState } from "react";
 import { API_BASE, AUTH_TOKEN_KEY, getApiError } from "@/lib/caravan-api";
 
@@ -20,7 +21,7 @@ export function AskCaravan() {
   const [tripId, setTripId] = useState("");
   const scrollRef = useRef<HTMLDivElement>(null);
 
-  useEffect(() => {
+  useEffect(() => afterBrowserPaint(() => {
     try {
       const saved = window.localStorage.getItem(HISTORY_KEY);
       if (saved) {
@@ -36,7 +37,7 @@ export function AskCaravan() {
       .then((response) => response.ok ? response.json() : null)
       .then((payload) => { if (payload?.trips) setTrips(payload.trips); })
       .catch(() => undefined);
-  }, []);
+  }), []);
 
   useEffect(() => {
     scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: "smooth" });
@@ -87,7 +88,7 @@ export function AskCaravan() {
       <div className="ask-intro">
         <span className="eyebrow"><span className="eyebrow-dot" /> A LOCAL-MINDED SECOND OPINION</span>
         <h1>Good questions.<br /><em>Better journeys.</em></h1>
-        <p>Ask about your plans, your pace, what to pack or how to make a day feel less rushed. Caravan can use a saved trip as context, but it won't make up live facts.</p>
+        <p>Ask about your plans, your pace, what to pack or how to make a day feel less rushed. Caravan can use a saved trip as context, but it won&apos;t make up live facts.</p>
         <label className="trip-field ask-trip-select"><span>Bring a saved trip into the conversation</span>
           <select value={tripId} onChange={(event) => setTripId(event.target.value)}>
             <option value="">No saved trip context</option>
@@ -97,7 +98,7 @@ export function AskCaravan() {
         <div className="ask-trust-note"><strong>A useful distinction</strong><p>AI suggestions are not live place, route, event, weather, price or availability checks. Use the Explore and Travel Tools sections for retrieved provider data.</p></div>
       </div>
       <div className="ask-chat-card">
-        <div className="ask-chat-head"><div><span className="eyebrow">CARAVAN / CONVERSATION</span><strong>Let's figure it out.</strong></div><button type="button" onClick={clearConversation}>Clear chat ↺</button></div>
+        <div className="ask-chat-head"><div><span className="eyebrow">CARAVAN / CONVERSATION</span><strong>Let&apos;s figure it out.</strong></div><button type="button" onClick={clearConversation}>Clear chat ↺</button></div>
         <div className="ask-message-list" ref={scrollRef} aria-live="polite">
           {messages.map((message, index) => <div key={`${index}-${message.role}`} className={`ask-message ask-message-${message.role}`}><span>{message.role === "assistant" ? "CARAVAN" : "YOU"}</span><p>{message.content}</p></div>)}
           {busy && <div className="ask-message ask-message-assistant"><span>CARAVAN</span><p className="ask-typing">Thinking it through<span> · · ·</span></p></div>}

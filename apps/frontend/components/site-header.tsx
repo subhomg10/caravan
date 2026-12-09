@@ -17,13 +17,12 @@ const links = [
 
 export function SiteHeader() {
   const pathname = usePathname();
+  return <SiteHeaderNavigation key={pathname} pathname={pathname} />;
+}
+
+function SiteHeaderNavigation({ pathname }: { pathname: string }) {
   const [menuOpen, setMenuOpen] = useState(false);
   const [hidden, setHidden] = useState(false);
-
-  useEffect(() => {
-    setMenuOpen(false);
-    setHidden(false);
-  }, [pathname]);
 
   useEffect(() => {
     let lastY = window.scrollY;

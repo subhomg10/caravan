@@ -165,10 +165,22 @@ def test_address_context_handles_international_component_shapes():
     assert result == {
         "locality": "Rome",
         "region": "Lazio",
+        "region_code": None,
         "country": "Italy",
         "country_code": "IT",
         "administrative_hierarchy": ["Lazio"],
     }
+
+
+def test_address_context_flags_conflicting_regions():
+    result = extract_address_context([
+        {"shortText": "WB", "longText": "West Bengal", "types": ["administrative_area_level_1"]},
+        {"shortText": "MH", "longText": "Maharashtra", "types": ["administrative_area_level_1"]},
+        {"shortText": "IN", "longText": "India", "types": ["country"]},
+    ])
+    assert result["country_code"] == "IN"
+    assert result["region"] is None
+    assert result["region_code"] is None
 
 
 def test_normaliser_does_not_invent_missing_coordinates_or_timezone():

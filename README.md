@@ -10,7 +10,7 @@ The homepage is the editorial landing page and service index. The trip-planning 
 
 ### 1. Tell Caravan about the trip
 
-Enter a starting point, travel dates, number of travellers, preferred travel mode, pace, interests and an optional total budget. Choose one of two paths:
+Enter a starting point, travel dates, traveller count, an intercity mode, local transport preferences, pace, interests and a whole-party budget. Choose one of two paths:
 
 - **I know where I’m going:** select a destination from Google Maps and build the itinerary.
 - **Help me choose somewhere:** Caravan asks Gemini for destination ideas based on the trip brief, verifies the suggested places with Google Places and shows a route from the starting point for each suggestion where Google Routes is available.
@@ -22,14 +22,24 @@ For a selected destination, Caravan:
 - Resolves the selected Google Maps place and its coordinates.
 - Retrieves nearby visitor places from Google Places (sights, food and interest-relevant places).
 - Gives Gemini only that verified place catalogue and requires it to choose from those place IDs. It cannot introduce made-up venues into the returned itinerary.
-- Produces 2–4 distinct stops per day, with a suggested time, visit duration, category and short description.
+- Aims for 2–4 distinct stops per day, with a suggested time, visit duration, category and short description. Days can have fewer stops when prices limit the choices.
 - Computes route legs between successive stops when Google Routes is available. Otherwise, it supplies a Google Maps directions link and clearly marks the live metrics as unavailable.
 
 ### 3. Understand the travel budget
 
-The itinerary includes low, typical and high estimated costs per person and for the whole group, with a category breakdown for intercity travel, accommodation, food, local transport, activities and other trip costs. Caravan compares the typical estimate with the optional total budget entered in the trip brief.
+The minimum whole-party budget is ₹5,000 within the same state, ₹20,000 between states in the same country and ₹1,00,000 between countries. Caravan classifies the selected places using Google Places country and first-level region metadata. Other currencies use a Frankfurter reference rate or an explicit rate supplied by the traveller.
 
-These amounts are **AI-generated planning estimates, not live quotes**. They are not connected to live airline, rail, bus, hotel, attraction-ticket or restaurant pricing. Check current prices and availability before booking.
+Caravan protects 10% of the budget as an emergency reserve and checks the high estimate against the remaining spending limit. It calculates daily, category and group costs from the estimates you supply, including existing bookings and approved alternatives. List booked amounts once and use zero only for a confirmed no-cost item. When necessary, Caravan leaves out optional stops. Known costs above the spending limit block the plan. A provisional itinerary shows the known subtotal and unresolved costs. Actual fares, room rates and other prices can vary.
+
+Enter a round-trip group quote for each intercity mode you want to compare. The selected mode supplies the intercity budget line. To keep a mode and its quotes in a saved trip, open the intercity journey link from My Trips and use **Save journey**. Saved trips with no journey selection ask for a mode and both endpoints before recalculating.
+
+### 4. Read the journey overview
+
+- **Road** uses the existing Google Routes driving route, estimated duration and geometry when available. The driving estimate uses traffic-unaware routing. [Google Routes reference](https://developers.google.com/maps/documentation/routes/reference/rest/v2/TopLevel/computeRoutes)
+- **Train** uses Google transit routing when its steps verify a railway journey. Rail-only distance excludes walking, while journey time includes transfers. The domestic fallback uses a straight-line station distance multiplied by 1.25 at 65 km/h, for cases within the configured 2,500 km limit. Station-based estimates leave service and connections unverified. [Google transit routes](https://developers.google.com/maps/documentation/routes/transit-route)
+- **Flight** uses a straight-line estimate between airports resolved through Google Places. Defaults are 750 km/h plus 20 minutes for climb and descent, 45 minutes for transfers at each end, and 90 minutes for domestic check-in or 180 minutes for international check-in. Actual service and connections need verification. [Google Place types](https://developers.google.com/maps/documentation/places/web-service/place-types)
+
+Estimate assumptions are configurable through the backend's `RAIL_ESTIMATE_*` and `FLIGHT_*` settings. All three modes can return unavailable when the provider or required geographic data is missing. The trip brief remains editable.
 
 ## Local setup (Windows)
 
@@ -37,14 +47,14 @@ Prerequisites: Windows 10/11, Python 3.11+, Node.js 20.9+ and npm.
 
 1. Extract the ZIP to a normal writable folder.
 2. Double-click `START-CARAVAN.bat`.
-3. On first run, the launcher creates the Python virtual environment, installs backend and frontend dependencies, applies SQLite migrations and opens the API and web development servers.
+3. On first run, the launcher creates the Python virtual environment, installs missing dependencies and applies SQLite migrations. It starts the API and web development services, waits for them to respond, then opens the browser.
 4. Open `http://localhost:3000`.
 
-The default local setup uses SQLite and does not require Docker. Initial dependency installation requires internet access. API docs are available at `http://127.0.0.1:8000/docs`. Use `STOP-CARAVAN.bat` to stop the development servers.
+The default local setup uses SQLite. Initial dependency installation requires internet access. API docs are at `http://127.0.0.1:8000/docs`. Logs are in `.caravan-local`. Use `STOP-CARAVAN.bat` to stop this checkout’s services, or `STOP-CARAVAN.bat -StopDocker` to also stop explicitly launched Docker services. Use `START-CARAVAN.bat -NoBrowser` for a terminal-only launch.
 
 ### Manual start
 
-Backend, from `apps/api`:
+Backend, from `apps/backend`:
 
 ```powershell
 python -m venv .venv
@@ -54,7 +64,7 @@ alembic upgrade head
 uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
 ```
 
-Frontend, from `apps/web`:
+Frontend, from `apps/frontend`:
 
 ```powershell
 npm install
@@ -63,14 +73,14 @@ npm run dev
 
 ## Provider configuration
 
-The repository-root `.env` is the private server-side configuration. `apps/web/.env.local` contains browser-side frontend settings. Keep both files private and do not commit or publicly upload them.
+The repository-root `.env` is the private server-side configuration. `apps/frontend/.env.local` contains browser-side frontend settings. Both local settings files belong outside Git.
 
 The smart planner needs:
 
 | Variable | Used for | Required for |
 |---|---|---|
 | `GOOGLE_MAPS_SERVER_KEY` / `GOOGLE_MAPS_SERVER_KEYS` | Places Autocomplete, Place Details and Nearby Search | Starting-point/destination selection and verified itinerary places; the plural setting accepts a comma-separated fallback pool |
-| `GEMINI_API_KEY` | Destination recommendations, itinerary generation and budget ranges | Smart destination and itinerary generation |
+| `GEMINI_API_KEY` | Destination recommendations and itinerary suggestions | Smart destination and itinerary generation |
 | `GOOGLE_MAPS_ROUTES_KEY` / `GOOGLE_MAPS_ROUTES_KEYS` | Google Routes API | In-app distance and duration metrics; the plural setting accepts a comma-separated fallback pool |
 | `NEXT_PUBLIC_GOOGLE_MAPS_BROWSER_KEY` / `NEXT_PUBLIC_GOOGLE_MAPS_BROWSER_KEYS` | Browser-side Maps JavaScript rendering | The plural setting accepts a comma-separated browser-key pool; browser keys must be HTTP-referrer restricted |
 
@@ -88,6 +98,8 @@ All paths below are under `/api/v1`.
 |---|---|
 | `GET /destinations/autocomplete` | Search for an origin or a directly selected destination using Google Places |
 | `POST /planner/destinations` | Suggest destinations for the trip brief, verify them with Places and return route information for each suggestion |
+| `POST /planner/budget-minimum` | Resolve selected Google place IDs and return the required minimum in the budget currency |
+| `POST /planner/journey` | Recalculate the selected intercity mode for two place IDs |
 | `POST /planner/generate` | Generate the selected destination’s verified itinerary, routes and estimated budget |
 | `GET /local/categories` | Return the Local places discovery categories |
 | `GET /local/resolve` | Resolve a city or town through Geoapify geocoding |
@@ -97,23 +109,23 @@ All paths below are under `/api/v1`.
 | `POST /currency/convert` | Convert an amount using a dated Frankfurter reference rate |
 | `GET /travel/weather` | Retrieve OpenWeather current conditions and forecast, with WeatherAPI fallback |
 
-The two `POST /planner/...` endpoints are guest-accessible: account creation is not required to plan a trip. The existing account and saved-trip modules remain available elsewhere in the application but are not dependencies of this planner flow.
+The `POST /planner/...` endpoints are guest-accessible. Saved trips use a separate draft and expense workspace.
 
 ## Honest limitations
 
 - Destination recommendations are AI-ranked ideas verified as selectable Google Maps places. Suitability is planning guidance, not a guarantee that a destination is reachable within a specific fare or schedule.
 - Itinerary stops are selected from Google Places results, but opening hours, ticket availability and current venue operations are not verified as part of generation.
-- Budget figures are indicative model estimates, not prices sourced from live booking providers.
+- Budget figures use traveller-supplied cost estimates and known provider price indicators. The planner has no live booking quotes.
 - Route distances and durations are returned only when Google Routes successfully computes them. If it is unavailable or not configured, Caravan provides a Google Maps link without inventing metrics.
 - Live provider requests require internet connectivity and may consume Google or Gemini quota or incur charges.
 
 ## Checks
 
-The final automated checks and the limitations of the build environment are recorded in [`docs/FINAL-TEST-REPORT.md`](docs/FINAL-TEST-REPORT.md). Backend tests use mocked provider responses; passing those tests does not prove that live Google or Gemini credentials, billing, quota and API permissions work from the target computer.
+The [release audit](docs/FINAL-TEST-REPORT.md) records automated checks, bounded live provider results, and the outstanding release gates. See [Implementation status](IMPLEMENTATION_STATUS.md) for requirement-level coverage.
 
 ## Homepage and service navigation refresh
 
-The homepage at `/` now serves the supplied `caravan_homepage_preview (2).html` experience as the first screen: the Three.js aircraft departure introduction, followed by the scroll-driven 3D campervan journey, service checkpoints and final trip-planning call to action. It is served from `apps/web/public/caravan-home.html` through a `beforeFiles` rewrite, so the URL remains `/` and the existing Next.js service routes remain separate. The source design's five-colour palette is preserved, with Cormorant Garamond for editorial headings, Manrope for readable interface/body text and Space Mono for utility labels. The site uses the supplied animated plum campervan SVG as its cursor; the GlowCursor trail has been removed.
+The homepage at `/` now serves the supplied `caravan_homepage_preview (2).html` experience as the first screen: the Three.js aircraft departure introduction, followed by the scroll-driven 3D campervan journey, service checkpoints and final trip-planning call to action. The `/` page embeds `apps/frontend/public/caravan-home.html`. When animation libraries or WebGL initialization fail, the landing page switches to its static journey background and keeps navigation available. The source design's five-colour palette is preserved, with Cormorant Garamond for editorial headings, Manrope for readable interface/body text and Space Mono for utility labels. The site uses the supplied animated plum campervan SVG as its cursor; the GlowCursor trail has been removed.
 
 The Local places section adds city-level geocoding and category-based nearby place discovery. Choose Kolkata, Darjeeling, Siliguri, Gangtok, Jaipur, Varanasi or search for another city, then switch between offbeat sights, food, culture, nature, markets and stays. Geoapify returns OpenStreetMap-based discovery leads; coverage and category tagging vary by city, so Caravan labels these as leads rather than claiming that every result is an editorially verified hidden gem.
 

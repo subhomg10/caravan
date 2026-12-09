@@ -10,8 +10,9 @@ from sqlalchemy.orm import Session
 
 from app.core.dependencies import get_current_user
 from app.core.rate_limit import limit_destination_search
+from app.core.saved_trip_budget import commit_trip_revision, saved_budget_impact, validate_saved_budget
 from app.db.session import get_db
-from app.models import Budget, BudgetCategory, Expense, Trip, TripMember, User
+from app.models import Budget, BudgetCategory, Expense, Trip, TripMember, TripRevision, User
 from app.providers.frankfurter import CurrencyProviderError, convert_currency, list_currencies
 from app.schemas.budget import BudgetUpdate, ExpenseCreate
 from app.schemas.travel import CurrencyConversionRequest
@@ -58,6 +59,7 @@ def _budget_payload(db: Session, trip: Trip) -> dict[str, Any]:
         "expenses": [{"id": expense.id, "category": expense.category, "amount": str(expense.amount), "currency": expense.currency, "expense_date": expense.expense_date.isoformat(), "note": expense.note} for expense in expenses],
         "spent_by_currency": {item_currency: str(amount.quantize(Decimal("0.01"))) for item_currency, amount in totals.items()},
         "remaining_in_budget_currency": str(remaining.quantize(Decimal("0.01"))) if remaining is not None else None,
+        "planning_budget": saved_budget_impact(db, trip),
         "calculation_note": "Expenses are grouped by their original currency. The remaining amount only subtracts expenses in the budget currency; other currencies are not combined without a dated exchange rate.",
     }
 
@@ -120,7 +122,13 @@ def update_budget(
         db.add(BudgetCategory(budget_id=budget.id, category=category.category, planned_amount=category.planned_amount, currency=payload.currency))
     trip.budget_total = payload.total_amount
     trip.budget_currency = payload.currency
-    db.commit()
+    validate_saved_budget(db, trip)
+    trip.revision += 1
+    db.add(TripRevision(
+        trip_id=trip.id, revision_number=trip.revision, actor_user_id=user.id,
+        change_type="budget_updated", change_payload={"currency": payload.currency},
+    ))
+    commit_trip_revision(db)
     return _budget_payload(db, trip)
 
 

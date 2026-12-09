@@ -462,6 +462,7 @@ def extract_address_context(components: list[dict[str, Any]]) -> dict[str, Any]:
     """Extract common administrative components without assuming one address format."""
     by_type: dict[str, dict[str, Any]] = {}
     administrative: list[tuple[int, str]] = []
+    geographic_identifiers: dict[str, set[str]] = {"country": set(), "administrative_area_level_1": set()}
     for component in components:
         if not isinstance(component, dict):
             continue
@@ -469,8 +470,13 @@ def extract_address_context(components: list[dict[str, Any]]) -> dict[str, Any]:
         if not isinstance(types, list):
             continue
         for component_type in types:
-            by_type[str(component_type)] = component
-            if str(component_type).startswith("administrative_area_level_"):
+            kind = str(component_type)
+            by_type[kind] = component
+            if kind in geographic_identifiers:
+                identity = component.get("shortText") or component.get("longText")
+                if identity:
+                    geographic_identifiers[kind].add(" ".join(str(identity).casefold().split()))
+            if kind.startswith("administrative_area_level_"):
                 try:
                     rank = int(str(component_type).rsplit("_", 1)[1])
                 except ValueError:
@@ -478,6 +484,10 @@ def extract_address_context(components: list[dict[str, Any]]) -> dict[str, Any]:
                 label = component.get("longText") or component.get("shortText")
                 if label:
                     administrative.append((rank, str(label)))
+
+    for kind, identities in geographic_identifiers.items():
+        if len(identities) > 1:
+            by_type.pop(kind, None)
 
     def component_text(kind: str, short: bool = False) -> str | None:
         item = by_type.get(kind)
@@ -496,13 +506,15 @@ def extract_address_context(components: list[dict[str, Any]]) -> dict[str, Any]:
     country_component = by_type.get("country", {})
     country_code = country_component.get("shortText") if isinstance(country_component, dict) else None
     region = component_text("administrative_area_level_1")
+    region_code = by_type.get("administrative_area_level_1", {}).get("shortText")
     admin_hierarchy = [label for _, label in sorted(set(administrative), key=lambda entry: entry[0])]
 
     return {
         "locality": locality,
         "region": region,
+        "region_code": str(region_code).strip().upper() if region_code else None,
         "country": country,
-        "country_code": country_code.upper() if country_code else None,
+        "country_code": str(country_code).strip().upper() if country_code else None,
         "administrative_hierarchy": admin_hierarchy,
     }
 

@@ -62,6 +62,7 @@ class DestinationContext(BaseModel):
     coordinates: dict[str, float] | None = None
     locality: str | None = None
     region: str | None = None
+    region_code: str | None = None
     country: str | None = None
     country_code: str | None = None
     administrative_hierarchy: list[str] = Field(default_factory=list)

@@ -1,5 +1,6 @@
 "use client";
 
+import { afterBrowserPaint } from "@/lib/after-browser-paint";
 import { useEffect, useState } from "react";
 import { PlaceDiscovery } from "@/components/place-discovery";
 
@@ -107,7 +108,7 @@ export function ResolvedDestination({
     return () => controller.abort();
   }, [placeId, sessionToken, languageCode]);
 
-  useEffect(() => {
+  useEffect(() => afterBrowserPaint(() => {
     if (!destination) {
       setCultureNotes(null);
       setCultureBusy(false);
@@ -131,7 +132,7 @@ export function ResolvedDestination({
       })
       .finally(() => { if (!controller.signal.aborted) setCultureBusy(false); });
     return () => controller.abort();
-  }, [destination]);
+  }), [destination]);
 
   if (loading) {
     return (

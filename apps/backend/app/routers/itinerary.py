@@ -8,7 +8,9 @@ from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
 from app.core.dependencies import get_current_user
+from app.core.itinerary_schedule import DAY_SECONDS, schedule_start, seconds_since_midnight
 from app.core.rate_limit import limit_ai_requests
+from app.core.saved_trip_budget import commit_trip_revision, saved_budget_currency, saved_budget_impact, validate_saved_budget
 from app.db.session import get_db
 from app.models import ItineraryStop, RouteLeg, Trip, TripDay, TripMember, TripRevision, User
 from app.providers.gemini import GeminiAdapter, GeminiProviderError, parse_json_response
@@ -17,6 +19,28 @@ from app.schemas.itinerary import (
 )
 
 router = APIRouter(prefix="/trips", tags=["itinerary"])
+
+
+def _validate_saved_stop_time(db: Session, stop: ItineraryStop) -> None:
+    if stop.local_start_time is None or stop.duration_minutes is None:
+        return
+    start = seconds_since_midnight(stop.local_start_time)
+    end = start + stop.duration_minutes * 60
+    if end > DAY_SECONDS:
+        raise HTTPException(422, detail={"code": "stop_outside_day", "message": "This visit would finish after the selected day. Change its start time or duration."})
+    other_stops = db.scalars(select(ItineraryStop).where(
+        ItineraryStop.trip_day_id == stop.trip_day_id,
+        ItineraryStop.id != stop.id,
+        ItineraryStop.local_start_time.is_not(None),
+        ItineraryStop.duration_minutes.is_not(None),
+    ))
+    for other in other_stops:
+        other_start = seconds_since_midnight(other.local_start_time)
+        if start < other_start + other.duration_minutes * 60 and other_start < end:
+            raise HTTPException(409, detail={
+                "code": "itinerary_stop_overlap",
+                "message": f"This visit overlaps {other.name}. Change its start time or duration.",
+            })
 
 
 def _get_trip(db: Session, trip_id: str, user: User, *, owner_required: bool = False) -> Trip:
@@ -79,6 +103,7 @@ def _serialize_itinerary(db: Session, trip: Trip) -> dict[str, Any]:
         "days": output_days,
         "total_days": len(output_days),
         "total_stops": sum(len(day["stops"]) for day in output_days),
+        "planning_budget": saved_budget_impact(db, trip),
     }
 
 
@@ -145,6 +170,7 @@ async def generate_itinerary(
     existing = db.scalar(select(func.count(TripDay.id)).where(TripDay.trip_id == trip.id)) or 0
     if existing and not payload.replace_existing:
         raise HTTPException(status_code=409, detail={"code": "itinerary_already_exists", "message": "This trip already has an itinerary. Choose replace existing to generate a fresh draft."})
+    validate_saved_budget(db, trip)
 
     interests = trip.preferences.get("interests", []) if isinstance(trip.preferences, dict) else []
     traveller_count = trip.preferences.get("traveller_count", 1) if isinstance(trip.preferences, dict) else 1
@@ -162,7 +188,7 @@ async def generate_itinerary(
         f"Draft an itinerary for {destination}. Trip title: {trip.title}. Dates: {trip.start_date} through {trip.end_date} ({day_count} days). "
         f"Travellers: {traveller_count}. Pace: {trip.pace or 'balanced'}. Interests: {', '.join(interests) if interests else 'open to local highlights'}. "
         f"Traveller notes: {notes or 'none'}. Additional preferences: {payload.extra_preferences or 'none'}. "
-        f"Budget note: {trip.budget_total} {trip.budget_currency} (treat this only as context; do not invent or allocate costs). "
+        "Leave all prices unresolved so the traveller can enter verified estimates. "
         f"Create exactly {day_count} day objects with day_number from 1 to {day_count}. Each day should normally have 3 to 5 stops; no day may exceed 6. "
         "Include meal breaks and some downtime for relaxed pace. Keep stop names honest and non-specific if venue certainty is low."
     )
@@ -211,6 +237,16 @@ async def generate_itinerary(
             day_stops.append({"name": name, "category": category, "start_time": start_time, "duration": duration, "description": description})
         if not day_stops:
             raise HTTPException(status_code=502, detail={"code": "itinerary_shape_invalid", "message": "The AI response did not contain usable activities for every day."})
+        day_stops.sort(key=lambda stop: stop["start_time"])
+        earliest = 0
+        for stop in day_stops:
+            try:
+                stop["start_time"], earliest = schedule_start(stop["start_time"], earliest, stop["duration"])
+            except ValueError as error:
+                raise HTTPException(422, detail={
+                    "code": "itinerary_schedule_infeasible",
+                    "message": f"Day {index} cannot fit the proposed visits. Try a lighter pace or a longer trip.",
+                }) from error
         summary = " ".join(str(raw_day.get("summary", "")).split())[:500]
         clean_days.append((index, summary, day_stops))
 
@@ -227,6 +263,11 @@ async def generate_itinerary(
                 status_code=409,
                 detail={"code": "locked_itinerary_stops", "message": "Unlock every stop before replacing this itinerary. Locked stops are protected from accidental deletion."},
             )
+        if db.scalar(select(ItineraryStop.id).where(
+            ItineraryStop.id.in_(old_stop_ids),
+            (ItineraryStop.priority == "must_do") | (ItineraryStop.estimated_cost.is_not(None)),
+        ).limit(1)):
+            raise HTTPException(409, detail="This draft has required stops or entered price estimates. Edit those stops individually to preserve the itinerary.")
         if old_stop_ids:
             db.execute(delete(RouteLeg).where(
                 (RouteLeg.from_stop_id.in_(old_stop_ids)) | (RouteLeg.to_stop_id.in_(old_stop_ids))
@@ -256,9 +297,9 @@ async def generate_itinerary(
         trip_id=trip.id, revision_number=trip.revision, actor_user_id=user.id,
         change_type="itinerary_generated", change_payload={"days": day_count, "provider": "gemini", "model_version": model_version},
     ))
-    db.commit()
+    commit_trip_revision(db)
     return {**_serialize_itinerary(db, trip), "generated_by": "gemini", "model_version": model_version,
-            "notice": "AI-generated draft. Verify every suggested place, opening time, travel connection and requirement before relying on it."}
+            "notice": "Provisional itinerary. Verify places, transport, bookings and prices before relying on the draft."}
 
 
 @router.post("/{trip_id}/itinerary/stops", status_code=status.HTTP_201_CREATED)
@@ -286,12 +327,17 @@ def create_stop(
         name=payload.name, category=payload.category, address=payload.address,
         local_start_time=payload.start_time, duration_minutes=payload.duration_minutes,
         priority=payload.priority, user_notes=payload.user_notes,
+        estimated_cost=payload.estimated_cost,
+        cost_currency=saved_budget_currency(db, trip) if payload.estimated_cost is not None else None,
         source_metadata={"origin": "traveller_input", "verification_required": False},
     )
     db.add(stop)
+    db.flush()
+    _validate_saved_stop_time(db, stop)
+    validate_saved_budget(db, trip)
     trip.revision += 1
     db.add(TripRevision(trip_id=trip.id, revision_number=trip.revision, actor_user_id=user.id, change_type="stop_added", change_payload={"stop_name": payload.name}))
-    db.commit()
+    commit_trip_revision(db)
     db.refresh(stop)
     return {"id": stop.id, "day_number": day.day_number, "name": stop.name, "category": stop.category, "sort_order": stop.sort_order}
 
@@ -311,7 +357,7 @@ def update_day(
     day.summary = payload.summary
     trip.revision += 1
     db.add(TripRevision(trip_id=trip.id, revision_number=trip.revision, actor_user_id=user.id, change_type="day_updated", change_payload={"day_number": day.day_number}))
-    db.commit()
+    commit_trip_revision(db)
     return {"id": day.id, "day_number": day.day_number, "summary": day.summary}
 
 
@@ -333,6 +379,14 @@ def update_stop(
             raise HTTPException(status_code=422, detail=f"{required_field.replace('_', ' ').title()} cannot be cleared.")
     if stop.is_locked and any(field not in {"is_locked", "completed"} for field in changes):
         raise HTTPException(status_code=409, detail="This stop is locked. Unlock it before editing or moving it.")
+    if "estimated_cost" in changes:
+        stop.estimated_cost = changes["estimated_cost"]
+        stop.cost_currency = saved_budget_currency(db, trip) if stop.estimated_cost is not None else None
+    elif any(field in changes and changes[field] != getattr(stop, field) for field in ("name", "address", "category")):
+        stop.estimated_cost = None
+        stop.cost_currency = None
+    financial_edit = bool(changes.keys() - {"user_notes", "completed", "is_locked", "priority"})
+    previous_schedule = (stop.trip_day_id, stop.local_start_time, stop.duration_minutes)
     if "day_number" in changes:
         day_number = changes.pop("day_number")
         if day_number is None or not trip.start_date or not trip.end_date or day_number > (trip.end_date - trip.start_date).days + 1:
@@ -346,6 +400,9 @@ def update_stop(
         if target_day.id != stop.trip_day_id:
             if stop.is_locked:
                 raise HTTPException(status_code=409, detail="Unlock this stop before moving it to another day.")
+            target_count = db.scalar(select(func.count(ItineraryStop.id)).where(ItineraryStop.trip_day_id == target_day.id)) or 0
+            if target_count >= 20:
+                raise HTTPException(status_code=422, detail="A day can contain at most 20 stops.")
             stop.trip_day_id = target_day.id
             max_order = db.scalar(select(func.max(ItineraryStop.sort_order)).where(ItineraryStop.trip_day_id == target_day.id))
             stop.sort_order = (max_order if max_order is not None else -1) + 1
@@ -357,9 +414,13 @@ def update_stop(
     if "completed" in changes:
         stop.completed = changes["completed"]
         stop.completed_at = datetime.now(timezone.utc) if changes["completed"] else None
+    if previous_schedule != (stop.trip_day_id, stop.local_start_time, stop.duration_minutes):
+        _validate_saved_stop_time(db, stop)
+    if financial_edit:
+        validate_saved_budget(db, trip)
     trip.revision += 1
     db.add(TripRevision(trip_id=trip.id, revision_number=trip.revision, actor_user_id=user.id, change_type="stop_updated", change_payload={"stop_id": stop.id, "fields": sorted(changes.keys())}))
-    db.commit()
+    commit_trip_revision(db)
     db.refresh(stop)
     return {"id": stop.id, "name": stop.name, "completed": stop.completed, "sort_order": stop.sort_order, "day_id": stop.trip_day_id}
 
@@ -377,10 +438,12 @@ def delete_stop(
         raise HTTPException(status_code=404, detail="Itinerary stop not found.")
     if stop.is_locked:
         raise HTTPException(status_code=409, detail="This stop is locked. Unlock it before deleting it.")
+    if stop.priority == "must_do":
+        raise HTTPException(status_code=409, detail="Change this stop's must-do priority before removing it.")
     db.delete(stop)
     trip.revision += 1
     db.add(TripRevision(trip_id=trip.id, revision_number=trip.revision, actor_user_id=user.id, change_type="stop_deleted", change_payload={"stop_id": stop_id}))
-    db.commit()
+    commit_trip_revision(db)
     return None
 
 
@@ -410,5 +473,5 @@ def reorder_stops(
         by_id[stop_id].sort_order = index
     trip.revision += 1
     db.add(TripRevision(trip_id=trip.id, revision_number=trip.revision, actor_user_id=user.id, change_type="stops_reordered", change_payload={"day_number": day.day_number}))
-    db.commit()
+    commit_trip_revision(db)
     return {"day_id": day.id, "stop_ids": payload.stop_ids}

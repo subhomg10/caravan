@@ -1,7 +1,7 @@
 from functools import lru_cache
 from pathlib import Path
 
-from pydantic import model_validator
+from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -35,6 +35,14 @@ class Settings(BaseSettings):
     google_maps_server_keys: str | None = None
     google_maps_routes_key: str | None = None
     google_maps_routes_keys: str | None = None
+    rail_estimate_distance_factor: float = Field(default=1.25, ge=1, le=3)
+    rail_estimate_speed_kmh: int = Field(default=65, ge=20, le=350)
+    rail_estimate_max_km: int = Field(default=2500, ge=100, le=5000)
+    flight_estimate_speed_kmh: int = Field(default=750, ge=300, le=1000)
+    flight_climb_and_descent_minutes: int = Field(default=20, ge=0, le=90)
+    flight_domestic_check_in_minutes: int = Field(default=90, ge=0, le=240)
+    flight_international_check_in_minutes: int = Field(default=180, ge=0, le=360)
+    flight_airport_transfer_minutes: int = Field(default=45, ge=0, le=240)
     frankfurter_base_url: str = "https://api.frankfurter.dev/v2"
     gemini_api_key: str | None = None
     gemini_model: str = ""

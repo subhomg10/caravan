@@ -1,5 +1,6 @@
 "use client";
 
+import { afterBrowserPaint } from "@/lib/after-browser-paint";
 import { useEffect, useId, useRef, useState } from "react";
 import type { FormEvent, KeyboardEvent } from "react";
 import { useRouter } from "next/navigation";
@@ -56,7 +57,7 @@ export function DestinationSearch({ initialQuery = "" }: { initialQuery?: string
   const listId = useId();
   const router = useRouter();
 
-  useEffect(() => {
+  useEffect(() => afterBrowserPaint(() => {
     const cleanQuery = query.trim();
     if (cleanQuery.length < 2) {
       setSuggestions([]);
@@ -103,7 +104,7 @@ export function DestinationSearch({ initialQuery = "" }: { initialQuery?: string
       window.clearTimeout(timer);
       controller.abort();
     };
-  }, [query]);
+  }), [query]);
 
   function chooseSuggestion(suggestion: DestinationSuggestion) {
     const params = new URLSearchParams({

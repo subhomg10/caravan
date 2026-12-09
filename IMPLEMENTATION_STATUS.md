@@ -1,0 +1,16 @@
+# Caravan implementation status
+
+The release gate is **NOT READY**. The [release audit](docs/FINAL-TEST-REPORT.md) records the executed checks, the installed corrections and the blockers.
+
+| Requirements | Status | Evidence and remaining work |
+|---|---|---|
+| FR-01, FR-02. Landing and worldwide discovery | Verified for audited paths | Live Google Places resolved 13 destinations, including Kalimpong. The mocked browser suite exercised arbitrary search, empty results, keyboard selection and stale request cancellation. |
+| FR-03, FR-04. Trip configuration and personalization | Partial | Geography, dates, transport, budget, rates, interests, pace, saved bookings and guest draft recovery are implemented. The smart form collects must-visit and excluded places and free-text group, dietary and accessibility preferences. These persist in a guest draft and reach generation. Venue accommodations require direct confirmation. |
+| FR-05. Itinerary and scheduling | Partial | Generated stops fit the day and allow known transfer time. Saved conflicting time edits are rejected. Confirmed opening hours, weekly closures, hotel windows, and exact arrival and departure constraints are outside the verified scheduling flow. |
+| FR-06. Transport and maps | Partial | Road, verified rail or estimated rail, and estimated flight were exercised. The saved-trip map draws a requested route with endpoint markers. The guest planner draws each day’s computed route legs from the same response as its timeline. A shared revision across guest and saved-trip views remains open. Live browser map credentials require separation. |
+| FR-07. Budget | Verified for implemented planning paths | Geographic floors, ordered ranges, upper-bound spending, 10% reserve, same-currency spending, group and room multipliers, booking-aware saved routes and the provisional state have targeted regression coverage. Quotes and user estimates remain inputs. |
+| FR-08, FR-09. Exclusions and revisions | Partial | Budget exclusions, saved mutations, locks, and rollback of rejected edits are covered. A single plan revision across the smart planner, saved itinerary and map, proposal preview and apply, and undo are still gaps. |
+| FR-10, FR-11. Discovery and advisories | Partial | Live category lookups verified attractions, restaurants, lodging and rail hubs. Weather integrations responded. Ticketmaster had no credential during the audit. Specific venue availability and excursion recommendations are unverified. |
+| FR-12. Gemini assistant | Partial | The configured model responded live and the rendered chat was exercised with controlled responses. The assistant gives read-only advice. Structured itinerary-edit commands are outside the current interface. |
+| FR-13. Saving and export | Partial | Saved trip editing and reload work. Guest brief restores in the browser session and the planner exports a PDF. Saving a complete guest itinerary as a synced saved-trip revision remains a gap. |
+| FR-14. Quality and deployment | Partial | Build, type check and the Windows launcher were verified. ESLint is clean. A clean frontend dependency install passed from the new lockfile. The previously shared Google credential still requires rotation and separation before release sign-off. |

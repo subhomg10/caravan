@@ -4,6 +4,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
+from app.core import rate_limit
 from app.db.base import Base
 from app.db.session import get_db
 from app.main import app as fastapi_app
@@ -11,7 +12,8 @@ import app.models  # noqa: F401
 
 
 @pytest.fixture()
-def client():
+def client(monkeypatch):
+    monkeypatch.setattr(rate_limit, "_LOCAL_COUNTS", {})
     engine = create_engine(
         "sqlite://",
         connect_args={"check_same_thread": False},

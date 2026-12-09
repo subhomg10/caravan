@@ -51,6 +51,35 @@ def test_create_trip_persists_traveller_input_and_trip_preferences(client):
     assert detail.json()["destination"] == "Kyoto, Japan"
 
 
+def test_saved_journey_mode_persists_and_rejects_an_over_budget_mode_change(client):
+    headers = register(client)
+    trip = client.post("/api/v1/trips", headers=headers, json=create_payload()).json()
+    url = f"/api/v1/trips/{trip['id']}"
+    assert client.get(url, headers=headers).json()["journey"] is None
+    transport_budget = {"total_amount": "1250", "currency": "USD", "categories": [{"category": "transport", "planned_amount": "700"}]}
+    assert client.put(f"{url}/budget", headers=headers, json=transport_budget).status_code == 200
+    assert client.post(f"{url}/bookings", headers=headers, json={"label": "Existing train booking", "category": "train"}).status_code == 201
+    journey = {
+        "intercity_mode": "train", "travel_mode": "walk", "origin_place_id": "origin-id",
+        "destination_place_id": "destination-id", "quote_currency": "USD", "intercity_by_mode": {
+            "train": {"low": "700", "typical": "700", "high": "700"},
+            "flight": {"low": "1200", "typical": "1200", "high": "1200"},
+        },
+    }
+    response = client.patch(url, headers=headers, json={"journey": journey})
+    assert response.status_code == 200, response.text
+    saved = client.get(url, headers=headers).json()
+    assert saved["journey"] == journey
+    assert client.get(f"{url}/budget", headers=headers).json()["planning_budget"]["known_planned_spend"] == "700.00"
+    refused = client.patch(url, headers=headers, json={"journey": {**journey, "intercity_mode": "flight"}})
+    assert refused.status_code == 409
+    assert refused.json()["detail"]["code"] == "budget_infeasible"
+    latest = client.get(url, headers=headers).json()
+    assert latest["journey"]["intercity_mode"] == "train"
+    assert latest["revision"] == saved["revision"]
+    assert client.get(f"{url}/bookings", headers=headers).json()["bookings"][0]["label"] == "Existing train booking"
+
+
 def test_create_trip_supports_no_dates_or_budget(client):
     headers = register(client)
     response = client.post(

@@ -21,8 +21,10 @@ node_modules/
 out/
 build/
 coverage/
+*.tsbuildinfo
 
 # Editors / OS
+.caravan-local/
 .DS_Store
 Thumbs.db
 .vscode/

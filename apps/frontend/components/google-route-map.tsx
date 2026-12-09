@@ -12,10 +12,13 @@ type GoogleMapsNamespace = {
   LatLngBounds: new () => GoogleBounds;
 };
 
+const browserKeys = [...new Set((process.env.NEXT_PUBLIC_GOOGLE_MAPS_BROWSER_KEYS || process.env.NEXT_PUBLIC_GOOGLE_MAPS_BROWSER_KEY || "")
+  .split(/[;,]/).map((key) => key.trim()).filter(Boolean))];
+
 declare global {
   interface Window {
     google?: { maps?: GoogleMapsNamespace };
-  gm_authFailure?: () => void;
+    gm_authFailure?: () => void;
   }
 }
 
@@ -55,8 +58,6 @@ function decodePolyline(encoded: string): Coordinate[] {
 export function GoogleRouteMap({ encodedPolyline }: { encodedPolyline: string }) {
   const mapElement = useRef<HTMLDivElement>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const browserKeys = (process.env.NEXT_PUBLIC_GOOGLE_MAPS_BROWSER_KEYS || process.env.NEXT_PUBLIC_GOOGLE_MAPS_BROWSER_KEY || "")
-    .split(/[;,]/).map((key) => key.trim()).filter(Boolean).filter((key, index, all) => all.indexOf(key) === index);
 
   useEffect(() => {
     if (!browserKeys.length || !encodedPolyline || !mapElement.current) return;
@@ -65,14 +66,17 @@ export function GoogleRouteMap({ encodedPolyline }: { encodedPolyline: string })
     let script: HTMLScriptElement | null = null;
     let activeKeyIndex = -1;
     let completed = false;
+    let pendingTimer: number | undefined;
 
     const handleScriptLoad = (event: Event) => {
       if (event.currentTarget !== script) return;
       const loadedKeyIndex = activeKeyIndex;
-      window.setTimeout(() => renderMap(loadedKeyIndex), 650);
+      window.clearTimeout(pendingTimer);
+      pendingTimer = window.setTimeout(() => renderMap(loadedKeyIndex), 650);
     };
 
     const removeScript = () => {
+      window.clearTimeout(pendingTimer);
       script?.removeEventListener("load", handleScriptLoad);
       script?.remove();
     };
@@ -84,22 +88,25 @@ export function GoogleRouteMap({ encodedPolyline }: { encodedPolyline: string })
         tryNextKey("Google Maps loaded without its map library.");
         return;
       }
-      const path = decodePolyline(encodedPolyline);
-      if (path.length < 2) {
+      // A day may have several routed legs. Draw each separately so a missing
+      // transfer never creates a straight-line connection on the map.
+      const paths = encodedPolyline.split("\n").map(decodePolyline).filter((points) =>
+        points.length >= 2 && points.every(({ lat, lng }) => Math.abs(lat) <= 90 && Math.abs(lng) <= 180));
+      if (!paths.length) {
         setLoadError("The route provider did not return a usable path for the map.");
         return;
       }
 
-      completed = true;
-      const map = new maps.Map(mapElement.current, {
-        center: path[0],
+      try {
+        const map = new maps.Map(mapElement.current, {
+        center: paths[0][0],
         zoom: 12,
         mapTypeControl: false,
         streetViewControl: false,
         fullscreenControl: true,
         clickableIcons: false,
       });
-      new maps.Polyline({
+      for (const path of paths) new maps.Polyline({
         path,
         map,
         geodesic: true,
@@ -107,12 +114,17 @@ export function GoogleRouteMap({ encodedPolyline }: { encodedPolyline: string })
         strokeOpacity: 0.86,
         strokeWeight: 5,
       });
-      new maps.Marker({ position: path[0], map, title: "Route origin", label: "A" });
-      new maps.Marker({ position: path[path.length - 1], map, title: "Route destination", label: "B" });
+      new maps.Marker({ position: paths[0][0], map, title: "First mapped point", label: "A" });
+      const lastPath = paths[paths.length - 1];
+      new maps.Marker({ position: lastPath[lastPath.length - 1], map, title: "Last mapped point", label: "B" });
 
-      const bounds = new maps.LatLngBounds();
-      path.forEach((point) => bounds.extend(point));
-      map.fitBounds(bounds);
+        const bounds = new maps.LatLngBounds();
+        for (const path of paths) path.forEach((point) => bounds.extend(point));
+        map.fitBounds(bounds);
+        completed = true;
+      } catch {
+        setLoadError("The interactive map could not initialize. Open the route in Google Maps for directions.");
+      }
     };
 
     const tryNextKey = (reason?: string) => {
@@ -140,6 +152,7 @@ export function GoogleRouteMap({ encodedPolyline }: { encodedPolyline: string })
         if (active && currentIndex === activeKeyIndex) tryNextKey();
       }, { once: true, signal: listenerController.signal });
       document.head.appendChild(script);
+      pendingTimer = window.setTimeout(() => tryNextKey("Google Maps took too long to load."), 8000);
     };
 
     const previousAuthFailure = window.gm_authFailure;
@@ -160,13 +173,13 @@ export function GoogleRouteMap({ encodedPolyline }: { encodedPolyline: string })
       removeScript();
       if (window.gm_authFailure) window.gm_authFailure = previousAuthFailure;
     };
-  }, [browserKeys.join(","), encodedPolyline]);
+  }, [encodedPolyline]);
 
   if (!browserKeys.length) {
     return (
       <div className="google-map-unavailable">
         <strong>The route is ready; the map key is not.</strong>
-        <p>Add <code>NEXT_PUBLIC_GOOGLE_MAPS_BROWSER_KEYS</code> to <code>apps/web/.env.local</code> and restart the web app to display the route here.</p>
+        <p>Add a separate browser key in <code>apps/frontend/.env.local</code> and restart the web app to display the route here.</p>
       </div>
     );
   }
